@@ -16,7 +16,7 @@ const NEVER = '9999-12-31';
 const pad = n => String(n).padStart(2, '0');
 const dayOf = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const addDays = (n, at = Date.now()) => { const d = new Date(at); d.setDate(d.getDate() + n); return dayOf(d) };
-const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 12).padEnd(10, '0');     // 続けて作っても重ならない長さにする。重なると前の記録が上書きされる
 
 // 次に出す日。期限より前の解答(別の端末と重なった分)は数えない
 function progress(q) {
@@ -180,4 +180,4 @@ function level(gold) {
   return { i, name: LEVELS[i][1], from: LEVELS[i][0], next: LEVELS[i + 1] && { at: LEVELS[i + 1][0], name: LEVELS[i + 1][1], what: LEVELS[i + 1][2] } };
 }
 
-module.exports = { Store, level, dayOf, progress, merge, NEVER };
+module.exports = { Store, level, dayOf, progress, merge, uid, NEVER };
