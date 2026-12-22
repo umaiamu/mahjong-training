@@ -117,4 +117,15 @@ function reasonHTML(d, title, canAsk) {
     ${d.coach ? '<small>Claudeの意見です。間違うこともあるので、上の計算結果と合わせて読んでください。</small>' : ''}</section>`;
 }
 
-module.exports = { handHTML, verdictHTML, ukeireHTML, callHTML, missHTML, reasonHTML, esc };
+function drillHintHTML(player, visible) {
+  if (!visible) return '<button type="button" id="drill-hint">ヒント</button>';
+  const m = player.model;
+  const riichi = m.he.some((river, i) => i !== player._menfeng &&
+    (m.shoupai[i].lizhi || river._pai.some(p => p.includes('*'))));
+  const hint = riichi
+    ? 'リーチした相手の捨て牌に、手牌と同じ牌があるか見てみましょう。'
+    : '手牌の中で、同じ種類の数字が続いているところを探してみましょう。';
+  return `<p role="status">${hint}</p>`;
+}
+
+module.exports = { drillHintHTML, handHTML, verdictHTML, ukeireHTML, callHTML, missHTML, reasonHTML, esc };
