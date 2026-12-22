@@ -8,7 +8,15 @@ const { decide } = require('./decide');
 const API = process.env.GITHUB_API_URL || 'https://api.github.com', REPO = process.env.GITHUB_REPOSITORY, TOKEN = process.env.GITHUB_TOKEN;
 const OWNER = REPO.split('/')[0], BOT = 'github-actions[bot]', CHECK = '全テスト', STATUS = '相互レビュー', BROKEN = '復旧: 試作版が壊れています';
 
-async function api(method, url, body) {
+// 読むだけの操作と、何度書いても同じ「状態」の操作は、GitHub側の一時的な失敗なら2回までやり直す
+async function api(method, url, body, left = method == 'GET' || url.startsWith('/statuses/') ? 2 : 0) {
+  try { return await once(method, url, body) } catch (e) {
+    if (!left || e.status < 500) throw e;
+    await new Promise(ok => setTimeout(ok, left == 2 ? 500 : 2000));
+    return api(method, url, body, left - 1);
+  }
+}
+async function once(method, url, body) {
   const r = await fetch(`${API}/repos/${REPO}${url}`, { method, body: body && JSON.stringify(body),
     headers: { authorization: `Bearer ${TOKEN}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', 'content-type': 'application/json' } });
   if (!r.ok) throw Object.assign(new Error(`${method} ${url} ${r.status} ${(await r.text()).slice(0, 300)}`), { status: r.status });
@@ -41,20 +49,31 @@ async function mainState() {
 }
 
 // 壊れたことを課題にして、次に動くAIが気づけるようにする
-async function report(state) {
+async function report(state, issues) {
   if (state == 'pending') return;
-  const open = (await all('/issues?state=open')).find(i => !i.pull_request && i.title == BROKEN && i.user.login == BOT);
+  const open = issues.find(i => !i.pull_request && i.title == BROKEN && i.user.login == BOT);
   if (state == 'failure' && !open) await api('POST', '/issues', { title: BROKEN, body: '試作版のテストか公開が失敗しています。直るまで、ほかの変更はマージされません。\n次に動くAIは、新しい実装より先にこれを直してください。PRの題名は「【名札】復旧: …」にします。\nテストは通っていて公開だけが失敗しているときは、持ち主が Settings の Pages を確かめ、Actions の「試作版」を「Run workflow」で新しく動かします(失敗した実行の Re-run では直りません)。' });
   if (state == 'success' && open) await api('PATCH', `/issues/${open.number}`, { state: 'closed' });
 }
 
+// マージしたPRの「Closes #4」の課題を閉じる。botがマージしたPRでは、GitHubが自動では閉じないため。開き直された課題には触らない
+const CLOSES = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+#(\d+)/gi;
+async function tidy(merged, issues) {
+  const done = new Set(merged.flatMap(p => [...(p.body || '').matchAll(CLOSES)].map(m => +m[1])));
+  for (const i of issues) if (done.has(i.number) && !i.pull_request && i.title != BROKEN && i.state_reason != 'reopened') await api('PATCH', `/issues/${i.number}`, { state: 'closed', state_reason: 'completed' });
+}
+
+// 公開してよい、個人のものではないアドレス
+const ANON = /@users\.noreply\.github\.com$|^noreply@(github|anthropic|openai)\.com$|^codex@openai\.com$/i;
+
 async function load(number) {
-  const [p, talk, reviews, files] = await Promise.all([api('GET', `/pulls/${number}`), all(`/issues/${number}/comments`), all(`/pulls/${number}/reviews`), all(`/pulls/${number}/files`)]);
+  const [p, talk, reviews, files, commits] = await Promise.all([api('GET', `/pulls/${number}`), all(`/issues/${number}/comments`), all(`/pulls/${number}/reviews`), all(`/pulls/${number}/files`), all(`/pulls/${number}/commits`)]);
   const sha = p.head.sha;
   const [checks, statuses] = await Promise.all([all(`/commits/${sha}/check-runs?check_name=${encodeURIComponent(CHECK)}`, x => x.check_runs), all(`/commits/${sha}/statuses`)]);
   const run = checks.filter(c => c.app?.slug == 'github-actions').sort((a, b) => a.id - b.id).at(-1);
   return {
     number, title: p.title, draft: p.draft, branch: p.head.ref, sha, base: p.base.ref, sameRepo: p.head.repo?.full_name == p.base.repo.full_name, mergeable: p.mergeable, files, count: p.changed_files,
+    personal: commits.some(({ commit: c }) => ![c.author, c.committer].every(x => ANON.test(x?.email || ''))),
     tests: !run || run.status != 'completed' ? 'pending' : run.conclusion == 'success' ? 'success' : 'failure',
     status: statuses.find(s => s.context == STATUS),                      // 新しい順に届く
     comments: [...talk.map(c => ({ login: c.user.login, body: c.body, at: c.created_at })), ...reviews.filter(r => r.body).map(r => ({ login: r.user.login, body: r.body, at: r.submitted_at }))].sort((a, b) => a.at < b.at ? -1 : 1),
@@ -70,11 +89,15 @@ async function tell(pr, text) {        // 直前に書いたことは繰り返�
   if (pr.comments.filter(c => c.login == BOT).at(-1)?.body != body) await api('POST', `/issues/${pr.number}/comments`, { body });
 }
 
+// 理由を、ログインしなくても実行の画面で読めるように出す
+const fail = (e, at = '') => { console.error(at, e); console.log(`::error::${at}${String(e.message).replace(/\s+/g, ' ')}`); process.exitCode = 1 };
+
 async function main() {
   const state = await mainState();
-  await report(state);
-  const day = new Date(Date.now() - 864e5).toISOString();
-  const merged = (await api('GET', '/pulls?state=closed&base=main&sort=updated&direction=desc&per_page=50')).filter(p => p.merged_at > day).length;
+  const issues = await all('/issues?state=open'), day = new Date(Date.now() - 864e5).toISOString();
+  await report(state, issues);
+  const today = (await api('GET', '/pulls?state=closed&base=main&sort=updated&direction=desc&per_page=50')).filter(p => p.merged_at > day), merged = today.length;
+  await tidy(today, issues).catch(fail);         // 閉じられなくても、マージの見直しは続ける
 
   let done = false;
   const review = async number => {
@@ -101,6 +124,6 @@ async function main() {
 
   // よそからのPRは、中身を読む前に除く。1つのPRの失敗で、ほかのPRを止めない
   const open = (await all('/pulls?state=open&base=main')).filter(p => p.head.repo?.full_name == REPO).sort((a, b) => a.number - b.number);
-  for (const { number } of open) await review(number).catch(e => { console.error(`#${number} ${e.message}`); process.exitCode = 1 });
+  for (const { number } of open) await review(number).catch(e => fail(e, `#${number} `));
 }
-main().catch(e => { console.error(e); process.exitCode = 1 });
+main().catch(e => fail(e));

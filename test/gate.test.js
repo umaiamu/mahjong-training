@@ -55,6 +55,11 @@ test('テスト、下書き、衝突、よそからのPR', () => {
   assert.equal(go({ sameRepo: false }), 'skip');
   assert.equal(go({ base: 'stable' }), 'skip');
 });
+test('個人のメールアドレスが入ったコミットは、テストの途中でもすぐ持ち主に知らせる', () => {
+  assert.equal(go({ personal: true }), 'human');
+  assert.equal(go({ personal: true, tests: 'pending' }), 'human');
+  assert.equal(go({ personal: true, comments: [say('承認 abc1234')] }), 'merge');
+});
 test('試作版が壊れている間は復旧だけ。1日の上限も守る', () => {
   assert.equal(go({}, { main: 'failure' }), 'wait');
   assert.equal(go({ title: '【Duet】復旧: 用語' }, { main: 'failure' }), 'merge');
@@ -119,12 +124,14 @@ function fakeGitHub(state) {
       if (p == '/actions/workflows/main.yml/runs') return send({ workflow_runs: state.runs });
       if (p == '/actions/runs/1/jobs') return send({ jobs: state.jobs || [] });
       if (p == '/issues') return send(state.issues || []);
-      if (p == '/pulls') return send(url.searchParams.get('state') == 'open' ? state.open || [{ number: 7, head }] : []);
+      if (p == '/pulls') return send(url.searchParams.get('state') == 'open' ? state.open || [{ number: 7, head }] : state.closed || []);
+      if (state.busy?.[p]) { state.busy[p]--; return send({ message: '混雑' }, 502) }
       if (state.fail?.('GET', p)) return send({ message: '失敗' }, 500);
       const n = /^\/(?:pulls|issues)\/(\d+)/.exec(p); if (n) p = p.replace(n[1], '7');
       if (p == '/pulls/7') return send({ title: state.title, draft: false, mergeable: true, changed_files: state.files.length, head: { ref: 'claude/x', sha: SHA, repo: { full_name: 'me/mahjong-training' } }, base: { ref: 'main', repo: { full_name: 'me/mahjong-training' } } });
       if (p == '/pulls/7/files') return send(state.files);
       if (p == '/pulls/7/reviews') return send([]);
+      if (p == '/pulls/7/commits') return send([{ commit: { author: { email: state.email || '1+me@users.noreply.github.com' }, committer: { email: 'noreply@github.com' } } }]);
       if (p == '/issues/7/comments') return send(state.comments);
       if (p == `/commits/${SHA}/check-runs`) return send({ check_runs: [{ id: 1, status: 'completed', conclusion: 'success', app: { slug: 'github-actions' } }] });
       if (p == `/commits/${SHA}/statuses`) return send(state.statuses);
@@ -193,4 +200,24 @@ test('通し: よそからのPRは読まない。1つのPRが読めなくても�
   const r = await g.run();
   assert.equal(did(r, 'PUT', '/pulls/7/merge').length, 1);
   assert.match(r.err, /#6/); assert.doesNotMatch(r.err + r.out, /#5/);
+});
+test('通し: マージしたPRの「Closes」の課題を閉じる。開き直した課題、書いていない課題、古いPRの課題は残す', async t => {
+  const now = new Date().toISOString(), issue = (number, o) => ({ number, title: '提案', user: { login: 'me' }, state_reason: null, ...o });
+  const g = await fakeGitHub({ ...base(), open: [], issues: [issue(4), issue(5), issue(6, { state_reason: 'reopened' }), issue(8), issue(9, { pull_request: {} })],
+    closed: [{ merged_at: now, body: '【Duet】\n**課題** Closes #4\nfixes #6、closes #9' }, { merged_at: null, body: 'Closes #5' }, { merged_at: '2026-01-01T00:00:00Z', body: 'Closes #8' }, { merged_at: now, body: null }] }); t.after(g.close);
+  assert.deepEqual((await g.run()).calls.map(c => [c[0], c[1], c[2].state]), [['PATCH', '/issues/4', 'closed']]);
+});
+test('通し: 個人のメールアドレスが入ったPRは止めて知らせる。アドレスそのものは書かない', async t => {
+  const g = await fakeGitHub({ ...base(), email: 'someone@example.com' }); t.after(g.close);
+  const r = await g.run();
+  assert.equal(did(r, 'PUT', '/merge').length, 0);
+  assert.match(did(r, 'POST', '/comments')[0][2].body, /個人のメールアドレス/);
+  assert.doesNotMatch(JSON.stringify(r), /someone@/);
+});
+test('通し: GitHubの一時的な失敗はやり直す。続くときは理由を画面に出す', async t => {
+  const s = { ...base(), busy: { '/pulls/7/files': 2 } }, g = await fakeGitHub(s); t.after(g.close);
+  assert.equal(did(await g.run(), 'PUT', '/merge').length, 1);
+  s.busy = { '/pulls/7/files': 9 };
+  const r = await g.run();
+  assert.equal(r.code, 1); assert.match(r.out, /^::error::#7 GET \/pulls\/7\/files.* 502/m);
 });
