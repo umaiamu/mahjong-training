@@ -116,7 +116,7 @@ function fakeGitHub(state) {
         return p.endsWith('/dispatches') ? send(null, 204) : send({});
       }
       if (p == '/commits/main') return send({ sha: 'm1' });
-      if (p == '/actions/workflows/main.yml/runs') return send({ total_count: state.total || state.runs.length, workflow_runs: state.runs });
+      if (p == '/actions/workflows/main.yml/runs') return send({ workflow_runs: state.runs });
       if (p == '/actions/runs/1/jobs') return send({ jobs: state.jobs || [] });
       if (p == '/issues') return send(state.issues || []);
       if (p == '/pulls') return send(url.searchParams.get('state') == 'open' ? state.open || [{ number: 7, head }] : []);
@@ -176,8 +176,13 @@ test('通し: 公開だけの失敗は2回までやり直し、続くなら知�
   const a = await g.run();
   assert.equal(did(a, 'POST', '/dispatches').length, 1);
   assert.equal(did(a, 'POST', '/issues').length, 0);
-  s.total = 3;
-  assert.equal(did(await g.run(), 'POST', '/issues').length, 1);
+  const bad = s.runs[0];
+  s.runs = [bad, { id: 2, status: 'completed', conclusion: 'success' }, bad, bad];      // 前に成功していれば、数え直す
+  assert.equal(did(await g.run(), 'POST', '/dispatches').length, 1);
+  s.runs = [bad, bad, bad];
+  const c = await g.run();
+  assert.equal(did(c, 'POST', '/dispatches').length, 0);
+  assert.equal(did(c, 'POST', '/issues').length, 1);
 });
 test('通し: マージのあと公開を始められなくても、続けて次をマージしない', async t => {
   const g = await fakeGitHub({ ...base(), open: [{ number: 7, head }, { number: 8, head }], fail: (m, p) => p.endsWith('/dispatches') }); t.after(g.close);

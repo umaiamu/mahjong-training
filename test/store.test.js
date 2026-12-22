@@ -1,7 +1,7 @@
 'use strict';
 // 2台・2タブ・通信断・容量超過・日付変更での保存を、固定の条件で確かめる
 const test = require('node:test'), assert = require('node:assert');
-const { Store, progress, dayOf, NEVER } = require('../src/ui/store');
+const { Store, progress, dayOf, uid, NEVER } = require('../src/ui/store');
 
 class Disk { constructor() { this.d = {}; this.full = false } getItem(k) { return this.d[k] ?? null } setItem(k, v) { if (this.full) throw new Error('QuotaExceeded'); this.d[k] = String(v) } }
 class DB {
@@ -122,6 +122,10 @@ test('復習: 1日に出すのは10問まで', async () => {
   assert.equal(s.due.length, 10);
   for (let i = 0; i < 10; i++) s.answer(s.due[0][0], 'm1', 3);
   assert.equal(s.due.length, 0); assert.equal(s.waiting.length, 5);
+});
+
+test('記録: 同じ瞬間にたくさん作っても、番号が重ならない', () => {
+  assert.equal(new Set(Array.from({ length: 100000 }, uid)).size, 100000);
 });
 
 test('記録: 対局の結果をあとから直せる(ダブロン)', async () => {
