@@ -7,6 +7,7 @@ const { judge } = require('../judge');
 const { defs, tile, tiles, meld, handTiles } = require('./tiles');
 const { tableHTML, infoHTML, WHO, WIND, num } = require('./table');
 const { drillHintHTML, handHTML, verdictHTML, ukeireHTML, callHTML, missHTML, reasonHTML, esc } = require('./review');
+const { waitHTML } = require('./wait');
 const { Store, level, dayOf } = require('./store');
 const { art } = require('./art');
 const coach = require('./coach');
@@ -120,8 +121,8 @@ function drawPlay() {
 }
 
 function drawWait() {
-  const h = G.human, w = h.shoupai._zimo ? [] : h.hulepai;
-  $('wait').innerHTML = w.length ? `待ち ${w.map(p => `<span class="w">${tile(p)}${h._suanpai._paishu[p[0]][p[1]]}枚</span>`).join('')}${h._neng_rong ? '' : '<span>フリテン</span>'}` : '';
+  $('wait').innerHTML = waitHTML(G.human);
+  terms.mark($('wait'));
 }
 
 function drawHand() {
