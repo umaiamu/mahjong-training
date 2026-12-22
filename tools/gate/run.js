@@ -28,21 +28,23 @@ const publish = () => api('POST', '/actions/workflows/main.yml/dispatches', { re
 // 試作版の状態。更新が始まっていなければ始める(自動マージのあとは、GitHubが自動では動かさないため)
 async function mainState() {
   const { sha } = await api('GET', '/commits/main');
-  const { workflow_runs: runs, total_count: total } = await api('GET', `/actions/workflows/main.yml/runs?branch=main&head_sha=${sha}&per_page=1`);
+  const { workflow_runs: runs } = await api('GET', `/actions/workflows/main.yml/runs?branch=main&head_sha=${sha}&per_page=20`);
   const again = async () => { await publish(); return 'pending' };
   if (!runs.length || runs[0].conclusion == 'cancelled') return again();
   if (runs[0].status != 'completed') return 'pending';
   if (runs[0].conclusion == 'success') return 'success';
   // テストは通っていて公開だけ失敗したなら、GitHub側の一時的な不調かもしれないので、2回まで自動でやり直す
+  // 数えるのは最後の成功よりあとの失敗だけ。安定版への昇格でも同じコミットの実行が増えるため
+  const ok = runs.findIndex(r => r.conclusion == 'success'), failed = ok < 0 ? runs.length : ok;
   const jobs = await all(`/actions/runs/${runs[0].id}/jobs`, x => x.jobs);
-  return total < 3 && jobs.some(j => j.name.endsWith(CHECK) && j.conclusion == 'success') ? again() : 'failure';
+  return failed < 3 && jobs.some(j => j.name.endsWith(CHECK) && j.conclusion == 'success') ? again() : 'failure';
 }
 
 // 壊れたことを課題にして、次に動くAIが気づけるようにする
 async function report(state) {
   if (state == 'pending') return;
   const open = (await all('/issues?state=open')).find(i => !i.pull_request && i.title == BROKEN && i.user.login == BOT);
-  if (state == 'failure' && !open) await api('POST', '/issues', { title: BROKEN, body: '試作版のテストか公開が失敗しています。直るまで、ほかの変更はマージされません。\n次に動くAIは、新しい実装より先にこれを直してください。PRの題名は「【名札】復旧: …」にします。\nテストは通っていて公開だけが失敗しているときは、持ち主が Settings の Pages を確かめ、Actions の「試作版」をもう一度動かします。' });
+  if (state == 'failure' && !open) await api('POST', '/issues', { title: BROKEN, body: '試作版のテストか公開が失敗しています。直るまで、ほかの変更はマージされません。\n次に動くAIは、新しい実装より先にこれを直してください。PRの題名は「【名札】復旧: …」にします。\nテストは通っていて公開だけが失敗しているときは、持ち主が Settings の Pages を確かめ、Actions の「試作版」を「Run workflow」で新しく動かします(失敗した実行の Re-run では直りません)。' });
   if (state == 'success' && open) await api('PATCH', `/issues/${open.number}`, { state: 'closed' });
 }
 
