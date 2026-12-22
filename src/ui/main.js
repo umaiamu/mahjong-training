@@ -6,7 +6,7 @@ const { analyze, grade, tileName } = require('../grade');
 const { judge } = require('../judge');
 const { defs, tile, tiles, meld, handTiles } = require('./tiles');
 const { tableHTML, infoHTML, WHO, WIND, num } = require('./table');
-const { handHTML, verdictHTML, ukeireHTML, callHTML, missHTML, reasonHTML, esc } = require('./review');
+const { drillHintHTML, handHTML, verdictHTML, ukeireHTML, callHTML, missHTML, reasonHTML, esc } = require('./review');
 const { Store, level, dayOf } = require('./store');
 const { art } = require('./art');
 const coach = require('./coach');
@@ -316,7 +316,7 @@ function drawDrill() {
       ${r ? '' : `<div class="btns"><button type="button" class="main" id="drill-go" ${sel == null ? 'disabled' : ''}>${sel == null ? '牌を選ぶと答えられます' : 'この牌を切る'}</button></div>`}</div>
     <div>${r
       ? `<p class="big">${r.g == null ? 'この牌は採点できません' : r.g >= 2 ? '正解' : '明日もう一度出します'}${R.gold ? `　＋${R.gold}g` : ''}</p><p>${R.gold || r.g == null ? '' : '別の端末で解答済みか、消した問題なので、金塊は増えません。'}${last == r.p ? '前回と同じ牌です。' : `前回は${tileName(last)}を切りました。`}</p>${verdictHTML(player, a, r, null)}${ukeireHTML(player, a, r.p, R.uk)}${old ? `<section class="panel"><h3>前回の理由</h3><p>${esc(old)}</p></section>` : ''}${reasonHTML(draft(), '今回の理由', !!sample)}`
-      : '<section class="panel"><h3>見るところ</h3><p>手牌の形だけでなく、捨て牌、ドラ、リーチの有無も確かめてから選びます。</p><button type="button" class="quiet" id="drill-drop">この問題を消す</button></section>'}</div></div>
+      : `<section class="panel">${drillHintHTML(player, R.hint)}<div class="btns"><button type="button" class="quiet" id="drill-drop">この問題を消す</button></div></section>`}</div></div>
     <div class="btns">${r && store.due.length ? '<button type="button" class="main" id="drill-next">次の問題</button>' : ''}<button type="button" id="review-done">ホームへ</button></div>`;
   terms.mark($('review'));
 }
@@ -423,6 +423,7 @@ $('review').addEventListener('click', e => {
     case 'ask-coach':   askCoach(); break;
     case 'stop-coach':  draft().ctl?.abort(); break;
     case 'keep':        toggleKeep(); break;
+    case 'drill-hint': R.hint = true; drawReview(); break;
     case 'drill-go':
       R.a = analyze(R.player); R.r = grade(R.a, R.pick);
       R.gold = R.r.g == null ? 0 : store.answer(R.id, R.r.p, R.r.g); R.left = store.due.length;
