@@ -4,6 +4,10 @@ const { Majiang } = require('../majiang');
 const { tileName } = require('../grade');
 const { tile } = require('./tiles');
 
+// ふつうの捨て牌で出ても、役がつかない待ち牌。always: リーチや河底のように、それだけで役になるか
+const noYakuOf = (player, sp, waits, always) =>
+  waits.filter(p => !Majiang.Game.allow_hule(player._rule, sp, p + '=', player.model.zhuangfeng, player._menfeng, always, true));
+
 /*
  * いまの待ちと、ロンできない理由。
  *   river:  自分で切った待ち牌
@@ -16,7 +20,7 @@ function ronState(player) {
   // 自分が切った直後は _neng_rong がまだ更新されていないので、捨て牌は直接確かめる
   const river = waits.filter(p => player.he.find(p));
   const always = !!sp.lizhi || m.shan.paishu == 0;       // リーチと河底は、それだけで役になる
-  const noYaku = waits.filter(p => !Majiang.Game.allow_hule(player._rule, sp, p + '=', m.zhuangfeng, player._menfeng, always, true));
+  const noYaku = noYakuOf(player, sp, waits, always);
   return { waits, river, missed: waits.length > 0 && !river.length && !player._neng_rong, lizhi: !!sp.lizhi, noYaku };
 }
 
@@ -31,11 +35,13 @@ function reasonText({ waits, river, missed, lizhi, noYaku }) {
   return noYaku.length ? '役なし：印のある牌では役がないので、ロンできません' : '';
 }
 
+// 待ち牌1つと、自分から見えていない残りの枚数
+const waitTile = (player, p, noYaku) => `<span class="w">${tile(p)}${player._suanpai._paishu[p[0]][p[1]]}枚${noYaku ? '<em>役なし</em>' : ''}</span>`;
+
 function waitHTML(player) {
   const s = ronState(player), { waits, noYaku } = s, why = reasonText(s), some = noYaku.length < waits.length;
   if (!waits.length) return '';
-  const one = p => `<span class="w">${tile(p)}${player._suanpai._paishu[p[0]][p[1]]}枚${some && noYaku.includes(p) ? '<em>役なし</em>' : ''}</span>`;
-  return `<div>待ち ${waits.map(one).join('')}</div>${why ? `<p>${why}</p>` : ''}`;
+  return `<div>待ち ${waits.map(p => waitTile(player, p, some && noYaku.includes(p))).join('')}</div>${why ? `<p>${why}</p>` : ''}`;
 }
 
-module.exports = { ronState, reasonText, waitHTML };
+module.exports = { ronState, reasonText, waitHTML, noYakuOf, waitTile };
