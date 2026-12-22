@@ -1,8 +1,11 @@
-# mainが変わるたびにテストし、試作版(/next/)と安定版(/)を公開する
+# mainが変わるたびにテストし、試作版(/next/)と安定版(/)を公開する。状態のページ(/status.txt)も一緒に作り直す
 name: 試作版
 on:
   push:
     branches: [main]
+  schedule:
+    # 水曜と日曜の20:07(日本時間)。21時の見張りが読む前に、状態のページを新しくする
+    - cron: '7 11 * * 0,3'
   workflow_dispatch:
 permissions:
   contents: read
@@ -19,6 +22,9 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      actions: read
+      issues: read
+      pull-requests: read
       pages: write
       id-token: write
     environment:
@@ -31,6 +37,11 @@ jobs:
           node-version: 24
           cache: npm
       - run: bash tools/publish.sh
+      # 作れなくても、ツールの公開は続ける
+      - continue-on-error: true
+        run: node tools/status.js
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
