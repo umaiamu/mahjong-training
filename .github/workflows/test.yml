@@ -1,0 +1,44 @@
+name: テスト
+on:
+  pull_request:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  check:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: 単体テスト
+            run: npm test
+          - name: 画面の通し
+            run: node tools/smoke.js
+          - name: 役・符・点数
+            run: node tools/crosscheck.js 60000
+          - name: シャンテン数と受け入れ
+            run: node tools/crosscheck-ukeire.js
+          - name: 自動対局（ランダム）
+            run: node tools/soak.js 30 random
+          - name: 自動対局（CPU）
+            run: node tools/soak.js 20 ai
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: ${{ matrix.run }}
+  all:
+    name: 全テスト
+    needs: check
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.check.result }}" = success

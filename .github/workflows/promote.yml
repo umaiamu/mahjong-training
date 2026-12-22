@@ -1,0 +1,31 @@
+# 試作版を安定版に昇格させる。持ち主だけが、Actionsの画面の「Run workflow」から動かす
+name: 安定版に昇格
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: 昇格させるコミット（空なら、いまの試作版）
+        required: false
+        default: ''
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: promote
+  cancel-in-progress: false
+jobs:
+  promote:
+    name: 昇格
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+      - run: bash tools/promote.sh "$SHA"
+        env:
+          SHA: ${{ inputs.sha }}
+          GH_TOKEN: ${{ github.token }}
+      - run: gh workflow run main.yml --ref main
+        env:
+          GH_TOKEN: ${{ github.token }}

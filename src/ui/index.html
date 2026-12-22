@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>麻雀1局トレーニング</title>
+<meta name="claude:search" content="四人打ちのリーチ麻雀を1局から打てる練習ゲーム。CPU3人と打ち、終わると自分の打牌がシャンテン数と受け入れ枚数、リーチへの安全度で採点され、迷った場面を振り返って復習問題にできる。良い判断で金塊が貯まる、金屏風と緋毛氈の豪華な画面。麻雀、何切る、牌効率の練習アプリ。">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Kaisei+Decol:wght@700&family=Zen+Kaku+Gothic+New:wght@500;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+JP:wght@900&text=%E4%B8%80%E4%BA%8C%E4%B8%89%E5%9B%9B%E4%BA%94%E5%85%AD%E4%B8%83%E5%85%AB%E4%B9%9D%E8%90%AC%E6%9D%B1%E5%8D%97%E8%A5%BF%E5%8C%97%E7%99%BC%E4%B8%AD&display=swap">
+<style>/*CSS*/</style>
+</head>
+<body data-lv="0" data-screen="home">
+<!--LICENSE-->
+<svg id="defs" width="0" height="0" aria-hidden="true" style="position:absolute"></svg>
+<div id="pip" aria-hidden="true">動画の小窓は<br>ここに置けます</div>
+<header>
+  <button id="go-home" type="button">麻雀1局トレーニング</button>
+  <p id="purse"></p>
+</header>
+<main>
+  <section id="home">
+    <div id="art"></div>
+    <div id="lead"></div>
+    <div id="start"></div>
+    <div id="record"></div>
+  </section>
+  <section id="play" hidden>
+    <div id="info"></div>
+    <div id="board"></div>
+    <div id="acts"></div>
+    <div id="wait"></div>
+    <div id="hand"></div>
+  </section>
+  <section id="review" hidden></section>
+</main>
+<div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title" hidden><div id="sheet-in"></div></div>
+<div id="term" role="dialog" aria-labelledby="term-name" hidden><div id="term-in" aria-live="polite"></div></div>
+<script>/*JS*/</script>
+</body>
+</html>
