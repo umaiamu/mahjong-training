@@ -141,7 +141,7 @@ function fakeGitHub(state) {
   const run = () => new Promise(done => execFile(process.execPath, [path.join(__dirname, '../tools/gate/run.js')], { env: { ...process.env, GITHUB_API_URL: `http://127.0.0.1:${server.address().port}`, GITHUB_REPOSITORY: 'me/mahjong-training', GITHUB_TOKEN: 't' } }, (e, out, err) => done({ code: e ? 1 : 0, out, err, calls: calls.splice(0) })));
   return new Promise(ok => server.listen(0, '127.0.0.1', () => ok({ run, close: () => server.close() })));
 }
-const base = () => ({ title: '【Duet】用語を足す', runs: [{ id: 1, status: 'completed', conclusion: 'success' }], files: [file('src/ui/terms.js')], statuses: [], comments: [{ user: { login: 'me' }, body: '【dots】合格 abc1234', created_at: '2026-01-02T00:00:00Z' }] });
+const base = () => ({ title: '【Duet】用語を足す', runs: [{ id: 1, status: 'completed', conclusion: 'success', created_at: new Date().toISOString() }], files: [file('src/ui/terms.js')], statuses: [], comments: [{ user: { login: 'me' }, body: '【dots】合格 abc1234', created_at: '2026-01-02T00:00:00Z' }] });
 const did = (r, method, end) => r.calls.filter(c => c[0] == method && c[1].endsWith(end));
 
 test('通し: 合格したPRをマージし、試作版の更新を始める', async t => {
@@ -220,4 +220,24 @@ test('通し: GitHubの一時的な失敗はやり直す。続くときは理由
   s.busy = { '/pulls/7/files': 9 };
   const r = await g.run();
   assert.equal(r.code, 1); assert.match(r.out, /^::error::#7 GET \/pulls\/7\/files.* 502/m);
+});
+test('通し: 1日の上限に数えるのは、名札のついたPRだけ', async t => {
+  const now = new Date().toISOString(), s = { ...base(), closed: ['【Duet】a', '【dots】b', '直す', '直す', '直す'].map(title => ({ title, merged_at: now })) }, g = await fakeGitHub(s); t.after(g.close);
+  assert.equal(did(await g.run(), 'PUT', '/merge').length, 1);
+  s.closed.push({ title: '【dots】c', merged_at: now });
+  const r = await g.run();
+  assert.equal(did(r, 'PUT', '/merge').length, 0); assert.match(did(r, 'POST', SHA)[0][2].description, /上限/);
+});
+test('通し: 状態のページは、古くなったときと、持ち主に頼みごとをしたときに作り直す', async t => {
+  const s = { ...base(), open: [] }, g = await fakeGitHub(s), made = async () => did(await g.run(), 'POST', '/dispatches').length; t.after(g.close);
+  assert.equal(await made(), 0);
+  s.runs[0].created_at = new Date(Date.now() - 4 * 36e5).toISOString();
+  assert.equal(await made(), 1);
+  s.open = null;                                          // 古くても、マージしたなら公開は1回だけ
+  assert.equal(await made(), 1);
+  s.runs[0].created_at = new Date().toISOString(); s.files = [file('src/grade.js')];
+  assert.equal(await made(), 1);
+  assert.equal(await made(), 0);                          // 同じ頼みごとは繰り返さないので、作り直しも繰り返さない
+  s.runs[0].status = 'in_progress'; s.runs[0].created_at = '2026-01-01T00:00:00Z';
+  assert.equal(await made(), 0);
 });

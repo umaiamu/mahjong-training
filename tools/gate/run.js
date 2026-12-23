@@ -3,10 +3,10 @@
  * 何度動かしても同じ結果になるように、覚えておくことはGitHub側(コメントと状態)だけに置く。
  */
 'use strict';
-const { decide } = require('./decide');
+const { decide, tag } = require('./decide');
 
 const API = process.env.GITHUB_API_URL || 'https://api.github.com', REPO = process.env.GITHUB_REPOSITORY, TOKEN = process.env.GITHUB_TOKEN;
-const OWNER = REPO.split('/')[0], BOT = 'github-actions[bot]', CHECK = '全テスト', STATUS = '相互レビュー', BROKEN = '復旧: 試作版が壊れています';
+const OWNER = REPO.split('/')[0], BOT = 'github-actions[bot]', CHECK = '全テスト', STATUS = '相互レビュー', BROKEN = '復旧: 試作版が壊れています', STALE = 3 * 36e5;
 
 // 読むだけの操作と、何度書いても同じ「状態」の操作は、GitHub側の一時的な失敗なら2回までやり直す
 async function api(method, url, body, left = method == 'GET' || url.startsWith('/statuses/') ? 2 : 0) {
@@ -33,19 +33,19 @@ async function all(url, pick = x => x) {
 
 const publish = () => api('POST', '/actions/workflows/main.yml/dispatches', { ref: 'main' });
 
-// 試作版の状態。更新が始まっていなければ始める(自動マージのあとは、GitHubが自動では動かさないため)
+// 試作版の状態と、最後に公開した時刻。更新が始まっていなければ始める(自動マージのあとは、GitHubが自動では動かさないため)
 async function mainState() {
   const { sha } = await api('GET', '/commits/main');
   const { workflow_runs: runs } = await api('GET', `/actions/workflows/main.yml/runs?branch=main&head_sha=${sha}&per_page=20`);
-  const again = async () => { await publish(); return 'pending' };
+  const again = async () => { await publish(); return { state: 'pending' } };
   if (!runs.length || runs[0].conclusion == 'cancelled') return again();
-  if (runs[0].status != 'completed') return 'pending';
-  if (runs[0].conclusion == 'success') return 'success';
+  if (runs[0].status != 'completed') return { state: 'pending' };
+  if (runs[0].conclusion == 'success') return { state: 'success', at: runs[0].created_at };
   // テストは通っていて公開だけ失敗したなら、GitHub側の一時的な不調かもしれないので、2回まで自動でやり直す
   // 数えるのは最後の成功よりあとの失敗だけ。安定版への昇格でも同じコミットの実行が増えるため
   const ok = runs.findIndex(r => r.conclusion == 'success'), failed = ok < 0 ? runs.length : ok;
   const jobs = await all(`/actions/runs/${runs[0].id}/jobs`, x => x.jobs);
-  return failed < 3 && jobs.some(j => j.name.endsWith(CHECK) && j.conclusion == 'success') ? again() : 'failure';
+  return failed < 3 && jobs.some(j => j.name.endsWith(CHECK) && j.conclusion == 'success') ? again() : { state: 'failure' };
 }
 
 // 壊れたことを課題にして、次に動くAIが気づけるようにする
@@ -84,31 +84,34 @@ async function mark(pr, state, why) {
   const description = why.slice(0, 140);
   if (pr.status?.state != state || pr.status.description != description) await api('POST', `/statuses/${pr.sha}`, { context: STATUS, state, description });
 }
-async function tell(pr, text) {        // 直前に書いたことは繰り返さない
+async function tell(pr, text) {        // 直前に書いたことは繰り返さない。書いたら true
   const body = `${text}\n<!-- gate ${pr.sha} -->`;
-  if (pr.comments.filter(c => c.login == BOT).at(-1)?.body != body) await api('POST', `/issues/${pr.number}/comments`, { body });
+  if (pr.comments.filter(c => c.login == BOT).at(-1)?.body == body) return false;
+  await api('POST', `/issues/${pr.number}/comments`, { body });
+  return true;
 }
 
 // 理由を、ログインしなくても実行の画面で読めるように出す
 const fail = (e, at = '') => { console.error(at, e); console.log(`::error::${at}${String(e.message).replace(/\s+/g, ' ')}`); process.exitCode = 1 };
 
 async function main() {
-  const state = await mainState();
+  const { state, at } = await mainState();
   const issues = await all('/issues?state=open'), day = new Date(Date.now() - 864e5).toISOString();
   await report(state, issues);
-  const today = (await api('GET', '/pulls?state=closed&base=main&sort=updated&direction=desc&per_page=50')).filter(p => p.merged_at > day), merged = today.length;
+  const today = (await api('GET', '/pulls?state=closed&base=main&sort=updated&direction=desc&per_page=50')).filter(p => p.merged_at > day);
+  const merged = today.filter(p => tag(p.title)).length;       // 上限は、AIどうしで進む速さを抑えるもの。名札のないPRは持ち主が承認しているので数えない
   await tidy(today, issues).catch(fail);         // 閉じられなくても、マージの見直しは続ける
 
-  let done = false;
+  let done = false, asked = false;
   const review = async number => {
     const pr = await load(number), r = decide(pr, { owner: OWNER, bot: BOT, main: done ? 'pending' : state, merged });
     console.log(`#${number} ${r.state}: ${r.why}`);
     if (r.state == 'skip') return;
     await mark(pr, r.state == 'merge' ? 'success' : 'pending', r.why);
-    if (r.state == 'human') await tell(pr, `あなたの確認待ちです。${r.why}\n\n進めてよければ「承認」、止めておくなら「保留」とだけ書いてください。`);
+    if (r.state == 'human') asked = await tell(pr, `あなたの確認待ちです。${r.why}\n\n進めてよければ「承認」、止めておくなら「保留」とだけ書いてください。`) || asked;
     if (r.state != 'merge') return;
     if (pr.files.some(f => /^\.github\/workflows\//.test(f.filename) || /^\.github\/workflows\//.test(f.previous_filename || ''))) {
-      await tell(pr, '条件はそろいました。自動化の設定ファイルを含む変更は、GitHubの決まりで自動ではマージできません。この画面のMergeボタンを押してください。');
+      asked = await tell(pr, '条件はそろいました。自動化の設定ファイルを含む変更は、GitHubの決まりで自動ではマージできません。この画面のMergeボタンを押してください。') || asked;
       return;
     }
     try {
@@ -125,5 +128,8 @@ async function main() {
   // よそからのPRは、中身を読む前に除く。1つのPRの失敗で、ほかのPRを止めない
   const open = (await all('/pulls?state=open&base=main')).filter(p => p.head.repo?.full_name == REPO).sort((a, b) => a.number - b.number);
   for (const { number } of open) await review(number).catch(e => fail(e, `#${number} `));
+
+  // 状態のページは公開のときに作る。GitHubの定時の処理は何時間も遅れるので、持ち主に頼みごとをしたときと、古くなったときは、ここから作り直す
+  if (state == 'success' && !done && (asked || Date.now() - new Date(at) > STALE)) await publish();
 }
 main().catch(e => fail(e));

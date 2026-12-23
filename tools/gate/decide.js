@@ -67,7 +67,7 @@ function guards(files, count = files.length) {
 
 /*
  * pr:  { title, draft, branch, sha, sameRepo, base, mergeable, tests, comments: [{ login, body }](古い順), files, count: 変更したファイルの数, personal: 個人のメールアドレスらしいものがコミットにあるか }
- * ctx: { owner, bot, main, merged }    main: 試作版の状態 / merged: 直近24時間のマージ数
+ * ctx: { owner, bot, main, merged }    main: 試作版の状態 / merged: 直近24時間にマージした、名札つきのPRの数
  * 返り値 { state, why }           merge: 通す / wait: まだ / human: 持ち主に聞く / skip: 対象外
  */
 function decide(pr, ctx) {

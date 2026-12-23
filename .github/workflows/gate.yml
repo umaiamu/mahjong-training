@@ -4,6 +4,9 @@ name: 自動マージ
 on:
   issue_comment:
     types: [created]
+  # 週報や予定の課題ができたときにも見直し、状態のページを新しくする(下の schedule は何時間も遅れることがある)
+  issues:
+    types: [opened]
   workflow_run:
     workflows: [テスト, 試作版]
     types: [completed]
@@ -20,9 +23,10 @@ permissions:
 jobs:
   gate:
     name: 見直し
-    # 部外者のコメントや、よそのリポジトリからのPRでは動かさない
+    # 部外者のコメントや課題、よそのリポジトリからのPRでは動かさない
     if: >-
       (github.event_name != 'issue_comment' || (github.event.issue.pull_request && contains(fromJSON('["OWNER", "COLLABORATOR"]'), github.event.comment.author_association))) &&
+      (github.event_name != 'issues' || contains(fromJSON('["OWNER", "COLLABORATOR"]'), github.event.issue.author_association)) &&
       (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.full_name == github.repository)
     concurrency:
       group: gate
