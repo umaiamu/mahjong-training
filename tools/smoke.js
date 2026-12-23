@@ -24,6 +24,8 @@ function driver() {
       if (at == 'home' && !seen.play) { seen.title = $('#lead h1').textContent; press('#opt-speed-05'); seen.play = press('#start-1') }
       else if (at == 'play') { if (!press('#to-review')) press('#sheet:not([hidden]) #to-next') || press('[data-act=hule]') || press('[data-act=pass]') || press('[data-act=tsumogiri]') || press('#hand button') }
       else if (at == 'review' && !seen.review) { seen.review = $('#review').textContent.length; press('#step-next'); press('#review-done') }
+      // 自分の番が来る前に九種九牌などで終わった局には、振り返る場面がない(1000局に2局ほど)。別の局を打つ。5局続けて出なければ、振り返りが壊れている
+      else if (at == 'home' && !seen.review && (seen.games = (seen.games || 1) + 1) <= 5) press('#start-1');
       else if (at == 'home') seen.log = $('#record .log')?.children.length || 0;
       if (seen.log == null && Date.now() - t0 < 600000) return;
       clearInterval(timer);
@@ -41,6 +43,7 @@ function run(name, html, key) {
     try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }) } catch {}
     const m = /<pre id="smoke">(.*?)<\/pre>/s.exec(out), r = m && JSON.parse(m[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&'));
     const bad = !r ? ['最後まで動かなかった ' + (e?.message.split('\n')[0] || '')] : [...r.errors, !r.review && '振り返りが出ない', !r.log && '対局が記録に残らない', !r.keys.includes(key) && `保存先が ${key} でない(${r.keys})`].filter(Boolean);
+    if (bad.length && process.env.CI) console.log(`::error::${name}: ${bad.join(' / ')}`);      // 理由を、ログインしなくても実行の画面で読めるように出す
     console.log(`${name}: ${bad.length ? 'NG ' + bad.join(' / ') : 'OK(1局打って振り返り、記録まで)'}`);
     done(!bad.length);
   }));
