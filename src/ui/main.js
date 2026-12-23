@@ -8,6 +8,7 @@ const { defs, tile, tiles, meld, handTiles } = require('./tiles');
 const { tableHTML, infoHTML, WHO, WIND, num } = require('./table');
 const { drillHintHTML, handHTML, verdictHTML, ukeireHTML, callHTML, missHTML, reasonHTML, esc } = require('./review');
 const { waitHTML } = require('./wait');
+const { cutWaitHTML } = require('./cut-wait');
 const { Store, level, dayOf } = require('./store');
 const { art } = require('./art');
 const coach = require('./coach');
@@ -121,7 +122,8 @@ function drawPlay() {
 }
 
 function drawWait() {
-  $('wait').innerHTML = waitHTML(G.human);
+  const { human, req, lizhi } = G;
+  $('wait').innerHTML = req?.kind == 'zimo' ? cutWaitHTML(human, lizhi ? req.lizhi : req.dapai, lizhi) : waitHTML(human);
   terms.mark($('wait'));
 }
 
@@ -384,7 +386,7 @@ $('acts').addEventListener('click', e => {
   if (act == 'quit') return confirmQuit();
   if (act == 'mute') { store.setOpt('mute', store.opt('mute', 0) ? 0 : 1); applySound(); drawActs(); return $('acts').querySelector('[data-act=mute]')?.focus() }
   if (!G.req) return;
-  if (act == 'lizhi')     { G.lizhi = !G.lizhi; G.sel = null; drawActs(); drawHand() }
+  if (act == 'lizhi')     { G.lizhi = !G.lizhi; G.sel = null; drawActs(); drawHand(); drawWait() }
   else if (act == 'hule')      answer({ hule: '-' });
   else if (act == 'gang')      answer({ gang: m });
   else if (act == 'fulou')     answer({ fulou: m });
