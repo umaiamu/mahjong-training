@@ -85,10 +85,11 @@ ul.log b{white-space:nowrap}
 .rack{--w2:calc(var(--S)/17.6*.76);position:absolute;left:calc(var(--w)*1.35);right:calc(var(--w)*1.35);bottom:calc(var(--w)*.28);display:flex;justify-content:space-between;align-items:flex-end}
 .rack>*{--w:var(--w2);display:flex;align-items:flex-end;margin-left:auto}
 .rack .backs{margin:0}.backs i{width:5px}
-.orn{display:none;position:absolute;width:13%;height:13%;z-index:1}
+/* 四隅の飾り。牌を隠さないように、伏せ牌も鳴いた牌も来ない隅(.rack の左右のすきま 1.35 枚分)に収め、牌より後ろに描く */
+.orn{display:none;position:absolute;width:calc(var(--w)*1.35 - 6px);height:calc(var(--w)*1.35 - 6px)}
 body:not([data-lv="0"]):not([data-lv="1"]) .orn{display:block;background:
-  radial-gradient(circle at 0 0,#0000 38%,var(--hi) 39% 43%,var(--gold) 44% 52%,var(--lo) 53% 55%,#0000 56%),
-  radial-gradient(circle at 0 0,var(--hi) 0 14%,var(--lo) 15% 18%,#0000 19%)}
+  radial-gradient(circle farthest-side at 0 0,#0000 66%,var(--hi) 68% 75%,var(--gold) 77% 92%,var(--lo) 94% 98%,#0000 100%),
+  radial-gradient(circle farthest-side at 0 0,var(--hi) 0 25%,var(--lo) 27% 32%,#0000 34%)}
 .orn.a{left:6px;top:6px}.orn.b{right:6px;top:6px;transform:scaleX(-1)}.orn.c{left:6px;bottom:6px;transform:scaleY(-1)}.orn.d{right:6px;bottom:6px;transform:scale(-1)}
 #info,.info{display:flex;gap:14px;align-items:center;justify-content:center;font-weight:700;font-size:14px;height:34px}
 .dora{--w:22px;display:inline-flex;align-items:center;gap:3px}.dora small{margin-right:4px}
