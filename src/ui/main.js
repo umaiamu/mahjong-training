@@ -426,7 +426,12 @@ $('review').addEventListener('click', e => {
     case 'ask-coach':   askCoach(); break;
     case 'stop-coach':  draft().ctl?.abort(); break;
     case 'keep':        toggleKeep(); break;
-    case 'drill-hint': R.hint = true; drawReview(); break;
+    case 'drill-hint':
+    case 'drill-more':
+      R.hint = b.id === 'drill-hint' ? 1 : 2;
+      drawReview();
+      $(R.hint === 1 ? 'drill-more' : 'drill-second').focus();
+      break;
     case 'drill-go':
       R.a = analyze(R.player); R.r = grade(R.a, R.pick);
       R.gold = R.r.g == null ? 0 : store.answer(R.id, R.r.p, R.r.g); R.left = store.due.length;
