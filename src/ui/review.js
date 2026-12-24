@@ -117,15 +117,31 @@ function reasonHTML(d, title, canAsk) {
     ${d.coach ? '<small>Claudeの意見です。間違うこともあるので、上の計算結果と合わせて読んでください。</small>' : ''}</section>`;
 }
 
-function drillHintHTML(player, visible) {
-  if (!visible) return '<button type="button" id="drill-hint">ヒント</button>';
+function drillHintHTML(player, level = 0) {
+  if (!level) return '<button type="button" id="drill-hint">ヒント</button>';
   const m = player.model;
-  const riichi = m.he.some((river, i) => i !== player._menfeng &&
+  const rivers = m.he.filter((river, i) => i !== player._menfeng &&
     (m.shoupai[i].lizhi || river._pai.some(p => p.includes('*'))));
-  const hint = riichi
+  const hint = rivers.length
     ? 'リーチした相手の捨て牌に、手牌と同じ牌があるか見てみましょう。'
     : '手牌の中で、同じ種類の数字が続いているところを探してみましょう。';
-  return `<p role="status">${hint}</p>`;
+  const first = `<p role="status">${hint}</p>`;
+  if (level === 1) return first + '<button type="button" id="drill-more">次のヒント</button>';
+  if (level !== 2) return first;
+  return first + `<p id="drill-second" tabindex="-1">${secondHint(player.shoupai._bingpai, rivers)}</p>`;
+}
+
+function secondHint(counts, rivers) {
+  if (rivers.length) {
+    const match = rivers.some(river => river._pai.some(p => counts[p[0]][p[1] === '0' ? 5 : p[1]] > 0));
+    return match
+      ? '同じ牌があります。赤い牌も同じ数字として数え、どの相手にロンされないか確かめましょう。'
+      : '同じ牌はありません。リーチのあとにほかの人が切って、ロンされなかった牌も探してみましょう。';
+  }
+  const adjacent = ['m', 'p', 's'].some(s => counts[s].some((n, i) => i > 0 && n && counts[s][i + 1]));
+  return adjacent
+    ? '続く数字の両端に、どんな数字が来れば３枚の組になるか考えてみましょう。'
+    : '続く数字はありません。同じ牌が２枚あるところや、数字が１つ飛びのところを探してみましょう。';
 }
 
 module.exports = { drillHintHTML, handHTML, verdictHTML, ukeireHTML, callHTML, missHTML, reasonHTML, esc };
