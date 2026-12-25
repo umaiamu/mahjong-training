@@ -1,4 +1,5 @@
 'use strict';
+const { fuHTML } = require('./fu');
 const { AI, Game, makeRule, Majiang } = require('../majiang');
 const Human = require('../human');
 const { replay } = require('../position');
@@ -188,6 +189,7 @@ function resultHTML(h, req) {
     const title = u.baojia == null ? `${who(u.l)}のツモ和了` : u.l == me ? `${who(u.baojia)}からロン` : u.baojia == me ? `${who(u.l)}に放銃` : `${who(u.l)}が${who(u.baojia)}からロン`;
     return `<h2 id="sheet-title">${title}</h2>${show(u.shoupai)}
       <p class="big">${u.damanguan ? '' : `${u.fu}符${u.fanshu}翻　`}${rank} ${num(u.defen)}点</p>
+      ${fuHTML(u, m, h._rule)}
       <ul class="yaku">${u.hupai.map(y => `<li><span>${esc(y.name)}</span><b>${y.fanshu[0] == '*' ? '役満' : y.fanshu + '翻'}</b></li>`).join('')}</ul>
       <div class="tiles small"><small>ドラ表示　</small>${tiles(m.shan.baopai)}${u.fubaopai ? `<small>　裏ドラ表示　</small>${tiles(u.fubaopai)}` : ''}</div>${pts(u.fenpei)}`;
   }

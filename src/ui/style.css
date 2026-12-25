@@ -231,3 +231,6 @@ button.uk.on{background:var(--ink);color:var(--hi)}
 .uk-seen{list-style:none;margin:0;padding:0;display:grid;gap:4px;font-size:14px}
 .uk-seen li{display:flex;gap:8px;align-items:center;line-height:1.4}
 .uk-seen li .tile,.uk-seen li svg{flex:none}
+.fu summary{cursor:pointer;font-weight:bold;text-decoration:underline;text-decoration-color:var(--gold)}
+.fu .yaku{grid-template-columns:1fr;text-align:left}
+.fu b{white-space:nowrap}
