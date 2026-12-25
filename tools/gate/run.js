@@ -4,6 +4,8 @@
  */
 'use strict';
 const { decide, tag } = require('./decide');
+const { big, candidates, closes } = require('./stable');
+const { STABLE_DAYS } = require('./config');
 
 const API = process.env.GITHUB_API_URL || 'https://api.github.com', REPO = process.env.GITHUB_REPOSITORY, TOKEN = process.env.GITHUB_TOKEN;
 const OWNER = REPO.split('/')[0], BOT = 'github-actions[bot]', CHECK = '全テスト', STATUS = '相互レビュー', BROKEN = '復旧: 試作版が壊れています', STALE = 3 * 36e5;
@@ -57,10 +59,30 @@ async function report(state, issues) {
 }
 
 // マージしたPRの「Closes #4」の課題を閉じる。botがマージしたPRでは、GitHubが自動では閉じないため。開き直された課題には触らない
-const CLOSES = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+#(\d+)/gi;
 async function tidy(merged, issues) {
-  const done = new Set(merged.flatMap(p => [...(p.body || '').matchAll(CLOSES)].map(m => +m[1])));
+  const done = new Set(merged.flatMap(p => closes(p.body)));
   for (const i of issues) if (done.has(i.number) && !i.pull_request && i.title != BROKEN && i.state_reason != 'reopened') await api('PATCH', `/issues/${i.number}`, { state: 'closed', state_reason: 'completed' });
+}
+
+// 試作版の版を、安定版にする(選び方は stable.js)。持ち主も使う「安定版に昇格」を動かすだけで、stable ブランチには自分で書かない。動かしたら true
+async function promote(merged, open, days) {
+  const now = Date.now(), old = merged.filter(p => p.merge_commit_sha && now - new Date(p.merged_at) >= (days ?? STABLE_DAYS) * 864e5);
+  if (!old.length) return false;
+  const history = await all('/commits?sha=stable').catch(e => { if (e.status == 404) return []; throw e });         // まだ一度も昇格していなければ、ブランチがない
+  const past = history.map(c => /^安定版: ([0-9a-f]{7,40})/.exec(c.commit.message)?.[1]).filter(Boolean);
+  const pick = issues => candidates({ owner: OWNER, now, merged: merged.filter(p => p.merge_commit_sha), issues, past }, days);
+  if (!pick(open).length) return false;
+  const since = old.map(p => p.merged_at).sort()[0], closed = await all(`/issues?state=closed&since=${since}`);      // 候補より前に直った不具合は、候補に影響しない
+  for (const sha of pick([...open, ...closed])) {
+    if (!(await api('GET', `/actions/workflows/main.yml/runs?head_sha=${sha}&status=success&per_page=1`)).total_count) continue;       // テストと公開に成功した版だけ
+    const last = (await api('GET', '/actions/workflows/promote.yml/runs?per_page=1')).workflow_runs[0];
+    // 1日に1回まで。大きな変更の直前だけは、前の昇格が済んでいれば続けて行う(動いている途中と、失敗したばかりのときは行わない)
+    if (last && now - new Date(last.created_at) < 864e5 && (days == null || last.conclusion != 'success')) return false;
+    await api('POST', '/actions/workflows/promote.yml/dispatches', { ref: 'main', inputs: { sha } });
+    console.log(`安定版にする: ${sha.slice(0, 7)}(${days == null ? 'しばらく不具合がない' : '大きな変更の直前'})`);
+    return true;
+  }
+  return false;
 }
 
 // 公開してよい、個人のものではないアドレス
@@ -98,7 +120,7 @@ async function main() {
   const { state, at } = await mainState();
   const issues = await all('/issues?state=open'), day = new Date(Date.now() - 864e5).toISOString();
   await report(state, issues);
-  const today = (await api('GET', '/pulls?state=closed&base=main&sort=updated&direction=desc&per_page=50')).filter(p => p.merged_at > day);
+  const landed = (await api('GET', '/pulls?state=closed&base=main&sort=updated&direction=desc&per_page=100')).filter(p => p.merged_at), today = landed.filter(p => p.merged_at > day);
   const merged = today.filter(p => tag(p.title)).length;       // 上限は、AIどうしで進む速さを抑えるもの。名札のないPRは持ち主が承認しているので数えない
   await tidy(today, issues).catch(fail);         // 閉じられなくても、マージの見直しは続ける
 
@@ -114,6 +136,7 @@ async function main() {
       asked = await tell(pr, '条件はそろいました。自動化の設定ファイルを含む変更は、GitHubの決まりで自動ではマージできません。この画面のMergeボタンを押してください。') || asked;
       return;
     }
+    if (state == 'success' && big(pr.files)) await promote(landed, issues, 0).catch(e => fail(e, '安定版: '));       // 控えを取れなくても、マージは止めない
     try {
       await api('PUT', `/pulls/${number}/merge`, { sha: pr.sha, merge_method: 'squash' });
     } catch (e) {
@@ -128,6 +151,9 @@ async function main() {
   // よそからのPRは、中身を読む前に除く。1つのPRの失敗で、ほかのPRを止めない
   const open = (await all('/pulls?state=open&base=main')).filter(p => p.head.repo?.full_name == REPO).sort((a, b) => a.number - b.number);
   for (const { number } of open) await review(number).catch(e => fail(e, `#${number} `));
+
+  // 昇格のあとは公開もやり直すので、状態のページも新しくなる
+  if (state == 'success' && !done && await promote(landed, issues).catch(e => fail(e, '安定版: '))) return;
 
   // 状態のページは公開のときに作る。GitHubの定時の処理は何時間も遅れるので、持ち主に頼みごとをしたときと、古くなったときは、ここから作り直す
   if (state == 'success' && !done && (asked || Date.now() - new Date(at) > STALE)) await publish();
