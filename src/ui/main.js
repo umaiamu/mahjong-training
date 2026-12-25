@@ -10,6 +10,7 @@ const { drillHintHTML, handHTML, verdictHTML, ukeireHTML, callHTML, missHTML, re
 const { waitHTML } = require('./wait');
 const { cutWaitHTML } = require('./cut-wait');
 const { Store, level, dayOf } = require('./store');
+const weak = require('./weak');
 const { art } = require('./art');
 const coach = require('./coach');
 const terms = require('./terms');
@@ -22,7 +23,7 @@ const SAY = { zimo: 'ツモ', rong: 'ロン', lizhi: 'リーチ', gang: 'カン'
 const store = new Store();
 let sample = null;   // Claudeへの質問(claude.ai上でだけ使える)
 let G = null;        // 対局中 { game, human, len, ends, req, reply, sel, lizhi, away }
-let R = null;        // 振り返り { items, picks, cur, done, label } / 復習 { drill, id, q, player, sel, pick, a, r }
+let R = null;        // 振り返り { items, picks, cur, done, label } / 復習 { drill, id, q, player, sel, pick, a, r, weak:苦手だけの復習の途中経過 }
 
 $('defs').innerHTML = defs();
 
@@ -70,11 +71,10 @@ function drawHome() {
     ${voice && sound.hasVoice() === false ? '<small>この端末には日本語の読み上げの声がないので、かけ声は出ません。</small>' : ''}
     ${store.opt('pip', 0) ? '<small>対局中は画面の上に、動画の小窓を置くすきまを空けます。考えた時間は振り返りに出しますが、動画を見ながらの時間なので、長く考えた場面を選ぶのには使いません。</small>' : ''}`;
 
-  const cats = Object.entries(s.cats).map(([k, [n, sum]]) => ({ k, n, v: sum / n / 3 })).sort((a, b) => a.v - b.v);
-  const weak = cats.find(c => c.n >= 10);
+  const cats = weak.ranking(s.cats), low = weak.weakest(s.cats);
   $('record').innerHTML = `<section class="panel"><h2>分野ごとの出来</h2>${cats.length
-    ? `<p>${weak ? `いま一番伸びしろがあるのは「${esc(weak.k)}」です。` : '10回以上判断した分野から、弱点を割り出します。'}</p>
-      ${cats.map(c => `<div class="row${c == weak ? ' weak' : ''}"><div><span>${esc(c.k)}</span><b>${Math.round(c.v * 100)}点<small>（${c.n}回）</small></b></div><div class="bar"><i style="width:${c.v * 100}%"></i></div></div>`).join('')}<small>直近40局の打牌の採点から計算しています。</small>`
+    ? `<p>${low ? `いま一番伸びしろがあるのは「${esc(low.k)}」です。` : '10回以上判断した分野から、弱点を割り出します。'}</p>${low ? weak.startHTML(store, low.k) : ''}
+      ${cats.map(c => `<div class="row${c.k == low?.k ? ' weak' : ''}"><div><span>${esc(c.k)}</span><b>${Math.round(c.v * 100)}点<small>（${c.n}回）</small></b></div><div class="bar"><i style="width:${c.v * 100}%"></i></div></div>`).join('')}<small>直近40局の打牌の採点から計算しています。</small>`
     : '<p>打牌をひとつずつ採点して、「序盤の手作り」「リーチへの対応」など、場面ごとの得意と苦手をここに出します。</p>'}</section>
     <section class="panel"><h2>最近の対局</h2>${s.games.length
     ? `<ul class="log">${s.games.slice(0, 8).map(g => { const d = new Date(g.at); return `<li><span>${d.getMonth() + 1}/${d.getDate()}　${esc(g.kyoku)}　${esc(g.result)}</span><b>＋${+g.gold}g</b></li>` }).join('')}</ul>`
@@ -281,6 +281,21 @@ function startDrill() {
   R = { drill: true, id, q, player: replay(JSON.parse(q.log), q.seat), sel: null, left: due.length, drafts: new Map() };
   show('review'); drawReview();
 }
+// 苦手だけの復習。始めたときに選んだ問題を順に出し、終わりに正解数を見せる
+function startWeak() {
+  const low = weak.weakest(store.stats().cats); if (!low) return;
+  nextWeak({ cat: low.k, rest: weak.pickWeak(store, low.k), ok: 0, ng: 0, skip: 0 });
+}
+function nextWeak(w) {
+  let id;
+  do id = w.rest.shift(); while (id && (!store.s.problems[id] || store.s.problems[id].gone));      // 途中で消えた問題は飛ばす
+  if (id) {
+    const q = structuredClone(store.s.problems[id]);
+    R = { drill: true, weak: w, id, q, player: replay(JSON.parse(q.log), q.seat), sel: null, free: !weak.counts(store, id), drafts: new Map() };
+  } else R = { drill: true, weak: w, over: true, drafts: new Map() };
+  show('review'); drawReview();
+  if (R.over) $('weak-result').focus();
+}
 const here = () => R.drill ? 'drill' : R.cur;
 function draft(key = here()) {
   if (!R.drafts.has(key)) R.drafts.set(key, { reason: '', tags: [], coach: '', err: '', busy: false });
@@ -313,14 +328,16 @@ function step(d) {
 }
 
 function drawDrill() {
+  if (R.over) { $('review').innerHTML = weak.resultHTML(R.weak); return }
+  const w = R.weak, free = R.free, at = w && w.ok + w.ng + w.skip + (R.r ? 0 : 1);
   const { q, player, sel, a, r } = R, when = new Date(q.at), last = q.hist.at(-1)?.p ?? q.p, old = [...(q.tags || []), q.reason].filter(Boolean).join('、');
-  $('review').innerHTML = `<div><h2>復習　残り${R.left}問</h2><p>${when.getMonth() + 1}月${when.getDate()}日の${esc(q.kyoku)}で${q.long ? `${secs(q.ms)}考えた` : q.flag ? '迷った' : '打った'}場面です。${q.hist.length ? `${q.hist.length + 1}回目の挑戦です。` : ''}${r ? '' : '切る牌を選んでください。'}</p></div>
+  $('review').innerHTML = `<div><h2>${w ? `苦手だけ復習　${at} / ${at + w.rest.length}問` : `復習　残り${R.left}問`}</h2>${w ? `<p>分野：${esc(w.cat)}</p>` : ''}${free ? '<p>練習なので金塊は増えません。次に復習に出る日も変わりません。</p>' : ''}<p>${when.getMonth() + 1}月${when.getDate()}日の${esc(q.kyoku)}で${q.long ? `${secs(q.ms)}考えた` : q.flag ? '迷った' : '打った'}場面です。${q.hist.length ? `${q.hist.length + 1}回目の挑戦です。` : ''}${r ? '' : '切る牌を選んでください。'}</p></div>
     <div class="two"><div><div class="info">${infoHTML(player)}</div>${tableHTML(player)}${handHTML(player, r ? { mine: R.pick, best: a.riichi.length ? null : a.cands[0].p } : { can: player.get_dapai(player.shoupai), sel })}
       ${r ? '' : `<div class="btns"><button type="button" class="main" id="drill-go" ${sel == null ? 'disabled' : ''}>${sel == null ? '牌を選ぶと答えられます' : 'この牌を切る'}</button></div>`}</div>
     <div>${r
-      ? `<p class="big">${r.g == null ? 'この牌は採点できません' : r.g >= 2 ? '正解' : '明日もう一度出します'}${R.gold ? `　＋${R.gold}g` : ''}</p><p>${R.gold || r.g == null ? '' : '別の端末で解答済みか、消した問題なので、金塊は増えません。'}${last == r.p ? '前回と同じ牌です。' : `前回は${tileName(last)}を切りました。`}</p>${verdictHTML(player, a, r, null)}${ukeireHTML(player, a, r.p, R.uk)}${old ? `<section class="panel"><h3>前回の理由</h3><p>${esc(old)}</p></section>` : ''}${reasonHTML(draft(), '今回の理由', !!sample)}`
+      ? `<p class="big">${r.g == null ? 'この牌は採点できません' : r.g >= 2 ? '正解' : free ? '不正解' : '明日もう一度出します'}${R.gold ? `　＋${R.gold}g` : ''}</p><p>${R.gold || r.g == null || free ? '' : '別の端末で解答済みか、消した問題なので、金塊は増えません。'}${last == r.p ? '前回と同じ牌です。' : `前回は${tileName(last)}を切りました。`}</p>${verdictHTML(player, a, r, null)}${ukeireHTML(player, a, r.p, R.uk)}${old ? `<section class="panel"><h3>前回の理由</h3><p>${esc(old)}</p></section>` : ''}${reasonHTML(draft(), '今回の理由', !!sample)}`
       : `<section class="panel">${drillHintHTML(player, R.hint)}<div class="btns"><button type="button" class="quiet" id="drill-drop">この問題を消す</button></div></section>`}</div></div>
-    <div class="btns">${r && store.due.length ? '<button type="button" class="main" id="drill-next">次の問題</button>' : ''}<button type="button" id="review-done">ホームへ</button></div>`;
+    <div class="btns">${r && (w || store.due.length) ? `<button type="button" class="main" id="drill-next">${w && !w.rest.length ? '結果を見る' : '次の問題'}</button>` : ''}<button type="button" id="review-done">ホームへ</button></div>`;
   terms.mark($('review'));
 }
 
@@ -360,6 +377,7 @@ $('home').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.start) startGame(+b.dataset.start);
   else if (b.id == 'start-drill') startDrill();
+  else if (b.id == 'start-weak') startWeak();
   else if (b.id == 'open-glossary') openGlossary();
   else if (b.dataset.opt) {
     const id = b.id, k = b.dataset.opt, v = +b.dataset.v;
@@ -434,11 +452,12 @@ $('review').addEventListener('click', e => {
       break;
     case 'drill-go':
       R.a = analyze(R.player); R.r = grade(R.a, R.pick);
-      R.gold = R.r.g == null ? 0 : store.answer(R.id, R.r.p, R.r.g); R.left = store.due.length;
+      if (R.weak) { R.free = !weak.counts(store, R.id); R.weak[R.r.g == null ? 'skip' : R.r.g >= 2 ? 'ok' : 'ng']++ }
+      R.gold = R.r.g == null || R.free ? 0 : store.answer(R.id, R.r.p, R.r.g); R.left = store.due.length;
       sound.play(R.r.g == null ? null : R.r.g >= 2 ? 'ok' : 'ng');
       drawPurse(); drawReview(); scrollTo(0, 0); break;
-    case 'drill-next':  startDrill(); break;
-    case 'drill-drop':  store.dropProblem(R.id); startDrill(); break;
+    case 'drill-next':  R.weak ? nextWeak(R.weak) : startDrill(); break;
+    case 'drill-drop':  store.dropProblem(R.id); R.weak ? nextWeak(R.weak) : startDrill(); break;
   }
 });
 $('review').addEventListener('input',  e => { if (e.target.id == 'reason') draft().reason = e.target.value });
