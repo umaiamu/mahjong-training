@@ -108,4 +108,4 @@ function decide(pr, ctx) {
   return { state: 'merge', why: approved ? '持ち主の承認' : '相手の合格とテスト合格' };
 }
 
-module.exports = { decide, guards, tag, verdict };
+module.exports = { decide, guards, norm, tag, verdict };
