@@ -156,7 +156,10 @@ body{--why:22px}
 .cpu>div{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
 .chips button[aria-pressed=true]{background:var(--ink);color:var(--hi)}
-textarea{width:100%;min-height:84px;border:2px solid var(--line);border-radius:8px;background:#fff;padding:10px;font-size:16px;resize:vertical}
+textarea,select{width:100%;border:2px solid var(--line);border-radius:8px;background:#fff;padding:10px;font:inherit;font-size:16px;color:inherit}
+select{min-height:44px}select:disabled{opacity:.5}
+.ask-kind{display:grid;gap:4px;font-weight:700}
+textarea{min-height:84px;resize:vertical}
 .ans{white-space:pre-wrap;background:#f5e3b0;border-radius:10px;padding:14px}
 .err{color:var(--bad);font-weight:700}
 @media(max-width:820px){.two{grid-template-columns:minmax(0,1fr)}}
