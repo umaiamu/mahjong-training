@@ -401,6 +401,7 @@ $('go-home').addEventListener('click', () => {
   if (R && !R.drill) return R.done();
   R = null; show('home');
 });
+$('compact-quit').onclick = confirmQuit;
 function confirmQuit() {
   if (!$('sheet').hidden) return;
   openSheet('<h2 id="sheet-title">対局をやめますか</h2><p>この局の採点と金塊は残りません。</p><div class="btns"><button type="button" class="main" id="quit-yes">やめる</button><button type="button" id="quit-no">続ける</button></div>');
