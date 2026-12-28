@@ -3,9 +3,9 @@
 const { tileName, XT, seenOf, afterDraw, order } = require('../grade');
 const { tile, tiles, handTiles } = require('./tiles');
 const { WHO } = require('./table');
+const { KINDS } = require('./ask');
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const TAGS = ['受け入れ', '打点', '安全', '形の良さ', 'なんとなく'];
 
 // o: { can:切れる牌, sel:選択中の位置, mine:切った牌, best:受け入れ最大の牌 }
 function handHTML(player, o = {}) {
@@ -104,17 +104,18 @@ function missHTML(x) {
     <small>高い手への変化や順位のために見送る作戦もあるため、採点していません。気づかずに進めたときは、待ちの確認を見直すきっかけにしてください。</small></section>`;
 }
 
-// d: { reason, tags, coach, err, busy }
-function reasonHTML(d, title, canAsk) {
+// 理由や質問を書く欄。kind: 選んでいる聞き方(ask.js)、d: 書きかけと返事。Claudeを使えないページでは、理由を書くだけの欄になる
+function askHTML(d, kind, title, canAsk) {
+  const out = d.out[kind.key] || '';
   return `<section class="panel"><h3>${title}</h3>
-    <div class="chips">${TAGS.map(t => `<button type="button" data-tag="${t}" ${d.busy ? 'disabled' : ''} aria-pressed="${d.tags.includes(t)}">${t}</button>`).join('')}</div>
-    <textarea id="reason" ${d.busy ? 'readonly' : ''} aria-label="切った理由" placeholder="例：両面を2つ残したかったので、浮いている牌から切った">${esc(d.reason)}</textarea>
+    ${canAsk ? `<label class="ask-kind">何を聞くか<select id="ask-kind" ${d.busy ? 'disabled' : ''}>${KINDS.map(k => `<option value="${k.key}" ${k == kind ? 'selected' : ''}>${k.name}</option>`).join('')}</select></label>` : ''}
+    <textarea id="ask-text" data-kind="${kind.key}" ${d.busy ? 'readonly' : ''} aria-label="${kind.label}" placeholder="${kind.example}">${esc(d.text[kind.key] || '')}</textarea>
     <div class="btns">${canAsk
-      ? `<button type="button" class="main" id="ask-coach" ${d.busy ? 'disabled' : ''}>${d.busy ? '考えています' : 'Claudeに見てもらう'}</button>${d.busy ? '<button type="button" id="stop-coach">止める</button>' : ''}`
+      ? `<button type="button" class="main" id="ask-coach" ${d.busy ? 'disabled' : ''}>${d.busy ? '考えています' : kind.button}</button>${d.busy ? '<button type="button" id="stop-coach">止める</button>' : ''}`
       : '<small>Claudeの添削は、このページをclaude.aiで開いたときに使えます。</small>'}</div>
-    ${d.err ? `<p class="err">${esc(d.err)}</p>` : ''}
-    <div id="coach-out" class="${d.coach ? 'ans' : ''}" aria-live="polite">${esc(d.coach)}</div>
-    ${d.coach ? '<small>Claudeの意見です。間違うこともあるので、上の計算結果と合わせて読んでください。</small>' : ''}</section>`;
+    ${d.err ? `<p class="err" role="alert">${esc(d.err)}</p>` : ''}
+    <div id="coach-out" class="${out ? 'ans' : ''}" aria-live="polite">${esc(out)}</div>
+    ${out ? '<small>Claudeの意見です。間違うこともあるので、上の計算結果と合わせて読んでください。</small>' : ''}</section>`;
 }
 
 function drillHintHTML(player, level = 0) {
@@ -144,4 +145,4 @@ function secondHint(counts, rivers) {
     : '続く数字はありません。同じ牌が２枚あるところや、数字が１つ飛びのところを探してみましょう。';
 }
 
-module.exports = { drillHintHTML, handHTML, verdictHTML, ukeireHTML, callHTML, missHTML, reasonHTML, esc };
+module.exports = { drillHintHTML, handHTML, verdictHTML, ukeireHTML, callHTML, missHTML, askHTML, esc };
