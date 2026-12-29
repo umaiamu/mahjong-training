@@ -154,8 +154,9 @@ function drawActs() {
     if (lizhi) b.push('<b>リーチで切る牌を選んでください</b>');
     if (G.human.shoupai.lizhi) b.push('<button type="button" data-act="tsumogiri">そのまま切る</button>');
   } else {
+    b.push('<div class="calls">');
     call('カン', req.gang, 'fulou'); call('ポン', req.peng, 'fulou'); call('チー', req.chi, 'fulou');
-    b.push('<button type="button" data-act="pass">スルー</button>');
+    b.push('</div><button type="button" data-act="pass">スルー</button>');
   }
   $('acts').innerHTML = b.join('');
 }
