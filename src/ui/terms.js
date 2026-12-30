@@ -95,7 +95,7 @@ function split(s, seen = new Set()) {
   return out;
 }
 
-const SKIP = 'button,textarea,select,svg,h2,.strip,.hand,.tiles';
+const SKIP = 'button,summary,textarea,select,svg,h2,.strip,.hand,.tiles';
 // root の中の文字に出てくる用語を、押せるボタンにする(それぞれ最初の1回だけ)
 function mark(root, seen = new Set()) {
   if (!root) return;

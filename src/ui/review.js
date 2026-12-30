@@ -4,6 +4,7 @@ const { tileName, XT, seenOf, afterDraw, order } = require('../grade');
 const { tile, tiles, handTiles } = require('./tiles');
 const { WHO } = require('./table');
 const { KINDS } = require('./ask');
+const { panel } = require('./fold');
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -21,7 +22,11 @@ function handHTML(player, o = {}) {
   return `<div class="hand">${hand.map((p, i) => one(p, p, i)).join('')}${zimo ? `<span class="gap"></span>${one(zimo, zimo + '_', 13)}` : ''}</div>`;
 }
 
-function verdictHTML(player, a, r, lizhi) {
+// 印と理由
+const markHTML = (r, lizhi) => `<div class="verdict"><span class="mk">${r.mark}</span><div><h3>${tileName(r.p)}切り${lizhi ? 'リーチ' : ''}</h3><p>${esc(r.why)}</p></div></div>`;
+
+// apart: 印と理由を別の場所に出すとき(スマホの振り返り)は true
+function verdictHTML(player, a, r, lizhi, apart) {
   const rz = a.riichi.length > 0, me = player._menfeng;
   const list = rz ? a.bySafety : a.cands;
   const mine = a.cands.find(c => c.p == r.p), top = list.slice(0, 5);
@@ -34,16 +39,16 @@ function verdictHTML(player, a, r, lizhi) {
   const same = a.ai.p != r.p ? '' : lizhi == null ? (a.ai.lizhi ? '' : '（あなたと同じ）') : !!a.ai.lizhi == !!lizhi ? '（あなたと同じ）' : '（牌は同じで、リーチの判断が違います）';
 
   return `<section class="panel">
-    <div class="verdict"><span class="mk">${r.mark}</span><div><h3>${tileName(r.p)}切り${lizhi ? 'リーチ' : ''}</h3><p>${esc(r.why)}</p></div></div>
+    ${apart ? '' : markHTML(r, lizhi)}
     <h3>${rz ? '安全な順に見た候補' : '受け入れが多い順'}</h3>
     <ul class="cands">${top.map(row).join('')}</ul>
     <small>シャンテン数、受け入れ枚数、現物は計算で決まる数字です。${rz ? '現物以外の安全度は、見えている牌から判断した目安です。' : ''}${{ checked: 'テンパイとイーシャンテンは、役がつく受け入れだけを数えています。', form: 'この鳴き手は役がまだ決まっていないため、形だけを見た数字です。' }[a.yaku] || ''}</small>
     <div class="cpu"><h3>参考：CPUの選択</h3><div>${tile(a.ai.p)}<span>${tileName(a.ai.p)}切り${a.ai.lizhi ? 'でリーチ' : ''}${same}</span></div><small>打点や危険度も見て選んだ牌です。正解とは限りません。</small></div></section>`;
 }
 
-// 受け入れの内訳。mine:切った牌、st:{ b:比べる牌, t:引いたらを見る牌 }(画面の状態)
+// 受け入れの内訳。mine:切った牌、st:{ b:比べる牌, t:引いたらを見る牌 }(画面の状態)、open:枠の開け閉め(fold.js)
 const SEAT = ['自分', '下家', '対面', '上家'];
-function ukeireHTML(player, a, mine, st = {}) {
+function ukeireHTML(player, a, mine, st = {}, open) {
   const A = a.cands.find(c => c.p == mine);
   if (!A) return '';
   const others = a.cands.filter(c => c != A && c.all.length).slice(0, 8);
@@ -78,7 +83,7 @@ function ukeireHTML(player, a, mine, st = {}) {
   }
 
   const both = all.filter(t => ka.has(t.p) && kb.has(t.p)), onlyA = all.filter(t => ka.has(t.p) && !kb.has(t.p)), onlyB = all.filter(t => !ka.has(t.p) && kb.has(t.p));
-  return `<section class="panel ukeire"><h3>受け入れの内訳</h3>
+  return panel('uk', '受け入れの内訳', `
     <p>${sum(A)}</p>${B ? `<p>${sum(B)}</p>` : ''}
     ${B && A.xt != B.xt ? '<small>シャンテン数が違うので、受け入れの意味が違います。数の多さだけでは比べられません。</small>' : ''}
     ${others.length ? `<div class="uk-cmp"><span>${tileName(A.p)}切りと比べる打牌</span><div class="chips">${others.map(c => `<button type="button" data-cmp="${c.p}" aria-pressed="${c.p == b}" aria-label="${tileName(c.p)}切りと比べる">${tile(c.p)}</button>`).join('')}</div></div>` : ''}
@@ -87,7 +92,7 @@ function ukeireHTML(player, a, mine, st = {}) {
     <small>数字は残り枚数（自分から見えていない枚数）。牌を押すと、引いたあとの形が出ます。</small>
     ${draw}
     ${why.length ? `<h4>場に見えて減っている牌</h4><ul class="uk-seen">${why.join('')}</ul>` : ''}
-    ${mineOnly.length ? `<small>自分の手で持っている分も、残りから減ります：${mineOnly.join('・')}</small>` : ''}</section>`;
+    ${mineOnly.length ? `<small>自分の手で持っている分も、残りから減ります：${mineOnly.join('・')}</small>` : ''}`, open, 'ukeire');
 }
 
 function callHTML(x) {
@@ -105,9 +110,9 @@ function missHTML(x) {
 }
 
 // 理由や質問を書く欄。kind: 選んでいる聞き方(ask.js)、d: 書きかけと返事。Claudeを使えないページでは、理由を書くだけの欄になる
-function askHTML(d, kind, title, canAsk) {
+function askHTML(d, kind, title, canAsk, open) {
   const out = d.out[kind.key] || '';
-  return `<section class="panel"><h3>${title}</h3>
+  return panel('ask', title, `
     ${canAsk ? `<label class="ask-kind">何を聞くか<select id="ask-kind" ${d.busy ? 'disabled' : ''}>${KINDS.map(k => `<option value="${k.key}" ${k == kind ? 'selected' : ''}>${k.name}</option>`).join('')}</select></label>` : ''}
     <textarea id="ask-text" data-kind="${kind.key}" ${d.busy ? 'readonly' : ''} aria-label="${kind.label}" placeholder="${kind.example}">${esc(d.text[kind.key] || '')}</textarea>
     <div class="btns">${canAsk
@@ -115,7 +120,7 @@ function askHTML(d, kind, title, canAsk) {
       : '<small>Claudeの添削は、このページをclaude.aiで開いたときに使えます。</small>'}</div>
     ${d.err ? `<p class="err" role="alert">${esc(d.err)}</p>` : ''}
     <div id="coach-out" class="${out ? 'ans' : ''}" aria-live="polite">${esc(out)}</div>
-    ${out ? '<small>Claudeの意見です。間違うこともあるので、上の計算結果と合わせて読んでください。</small>' : ''}</section>`;
+    ${out ? '<small>Claudeの意見です。間違うこともあるので、上の計算結果と合わせて読んでください。</small>' : ''}`, open);
 }
 
 function drillHintHTML(player, level = 0) {
@@ -145,4 +150,4 @@ function secondHint(counts, rivers) {
     : '続く数字はありません。同じ牌が２枚あるところや、数字が１つ飛びのところを探してみましょう。';
 }
 
-module.exports = { drillHintHTML, handHTML, verdictHTML, ukeireHTML, callHTML, missHTML, askHTML, esc };
+module.exports = { drillHintHTML, handHTML, markHTML, verdictHTML, ukeireHTML, callHTML, missHTML, askHTML, esc };

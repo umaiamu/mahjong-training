@@ -7,7 +7,7 @@ const { analyze, grade, tileName } = require('../grade');
 const { judge } = require('../judge');
 const { defs, tile, tiles, meld, handTiles } = require('./tiles');
 const { tableHTML, infoHTML, WHO, WIND, num } = require('./table');
-const { drillHintHTML, handHTML, verdictHTML, ukeireHTML, callHTML, missHTML, askHTML, esc } = require('./review');
+const { drillHintHTML, handHTML, markHTML, verdictHTML, ukeireHTML, callHTML, missHTML, askHTML, esc } = require('./review');
 const { waitHTML } = require('./wait');
 const { cutWaitHTML } = require('./cut-wait');
 const { Store, level, dayOf } = require('./store');
@@ -15,6 +15,7 @@ const weak = require('./weak');
 const { art } = require('./art');
 const coach = require('./coach');
 const { kindOf, newDraft } = require('./ask');
+const fold = require('./fold');
 const terms = require('./terms');
 const sound = require('./sound');
 
@@ -306,9 +307,13 @@ function draft(key = here()) {
 }
 // いま選んでいる聞き方。場面で選んでいなければ、最後に選んだもの。Claudeを使えないページでは、理由を書くだけ
 const askKind = d => kindOf(sample ? d.kind || store.opt('ask') : 'reason');
-const askPanel = (title, d = draft(), k = askKind(d)) => askHTML(d, k, k.key == 'reason' ? title : k.label, !!sample);
+const askPanel = (title, open, d = draft(), k = askKind(d)) => askHTML(d, k, k.key == 'reason' ? title : k.label, !!sample, open);
 
 const secs = ms => `${(ms / 1000).toFixed(ms < 9500 ? 1 : 0)}秒`;
+
+// スマホの幅。振り返りでは印と理由を卓の上に出し、長い枠は閉じておく
+const phone = matchMedia('(max-width:700px)');
+phone.addEventListener('change', () => { if (R && !R.drill && screen() == 'review') drawReview() });
 
 function drawReview() {
   if (R.drill) return drawDrill();
@@ -316,14 +321,19 @@ function drawReview() {
   const chip = (x, k) => `<button type="button" id="item-${k}" data-item="${k}" class="${picks.includes(x) ? 'flagged' : ''}" aria-current="${x == cur}" aria-label="${x.r ? `${tileName(x.r.p)}切り ${x.r.mark}` : x.miss ? '和了を見送った場面' : `${tileName(x.call.p)}を鳴くかの判断`}${x.d.ms ? `、${secs(x.d.ms)}` : ''}">${tile((x.r || x.miss || x.call).p)}<b>${x.r ? x.r.mark : x.miss ? '見送り' : '鳴き'}</b><i class="${x.long ? 'long' : ''}">${x.d.ms ? secs(x.d.ms) : ''}</i></button>`;
   const why = cur.miss ? '和了できる牌が出ていました。' : cur.r && cur.r.g != null && cur.r.g < 2 ? '損が大きかった打牌です。' : cur.long ? '長く考えた場面です。' : '';
   const time = cur.d.ms ? `考えた時間 ${secs(cur.d.ms)}${cur.d.pip ? '（動画を見ながら）' : ''}` : '';
+  const small = phone.matches, open = small ? (R.open ||= {}) : undefined;
+  const other = () => cur.miss ? missHTML(cur) : callHTML(cur);      // 採点しない場面の説明
   $('review').innerHTML = `<div><h2>${i >= 0 ? `注目の場面 ${i + 1}/${picks.length}` : `${n + 1}番目の判断`}</h2><p>${[why, time].filter(Boolean).join('　')}</p>${picks.length ? '' : '<p>大きな損も長い迷いもない局でした。下の「前」「次」で順に見直せます。</p>'}</div>
     <div class="strip">${items.map(chip).join('')}</div>
+    ${small ? cur.r ? `<section class="panel first">${markHTML(cur.r, cur.lizhi)}</section>` : other() : ''}
     <div class="two"><div><div class="info">${infoHTML(cur.player)}</div>${tableHTML(cur.player)}${cur.r ? handHTML(cur.player, { mine: cur.d.choice.dapai.replace(/\*$/, ''), best: cur.a.riichi.length || cur.r.g == null ? null : cur.a.cands[0].p }) : handHTML(cur.player)}</div>
-      <div>${cur.r ? verdictHTML(cur.player, cur.a, cur.r, cur.lizhi) + ukeireHTML(cur.player, cur.a, cur.r.p, cur.uk) + askPanel('なぜ切りましたか') : cur.miss ? missHTML(cur) : callHTML(cur)}
+      <div>${cur.r ? verdictHTML(cur.player, cur.a, cur.r, cur.lizhi, small) + ukeireHTML(cur.player, cur.a, cur.r.p, cur.uk, open) + askPanel('なぜ切りましたか', sample ? undefined : open) : small ? '' : other()}
       ${cur.r && cur.r.g != null ? `<div class="btns"><button type="button" id="keep">${cur.pid ? '復習から外す' : '復習に入れる'}</button>${cur.pid ? '<small>明日、問題としてもう一度出ます。</small>' : ''}</div>` : ''}</div></div>
     <div class="btns">${ahead ? '<button type="button" class="main" id="next-pick">次の注目場面へ</button>' : ''}<button type="button" ${ahead ? '' : 'class="main"'} id="review-done">${R.label}</button></div>
     <nav class="step" aria-label="判断を順に見る"><button type="button" id="step-prev" ${n > 0 ? '' : 'disabled'}>‹ 前</button><span>${n + 1} / ${items.length}</span><button type="button" id="step-next" ${n < items.length - 1 ? '' : 'disabled'}>次 ›</button></nav>`;
   terms.mark($('review'));
+  const strip = $('review').querySelector('.strip'), at = strip.querySelector('[aria-current=true]');
+  strip.scrollLeft += at.getBoundingClientRect().left + at.offsetWidth / 2 - innerWidth / 2;      // 一覧が1行のとき、いまの場面を真ん中へ
 }
 
 // 振り返りで1つ前・次の判断へ。画面の位置はそのままにして、同じところを見比べられるようにする
@@ -462,6 +472,7 @@ $('review').addEventListener('click', e => {
     case 'drill-drop':  store.dropProblem(R.id); R.weak ? nextWeak(R.weak) : startDrill(); break;
   }
 });
+$('review').addEventListener('toggle', e => fold.keep(R?.open, e.target), true);
 $('review').addEventListener('input',  e => { if (e.target.id == 'ask-text') draft().text[e.target.dataset.kind] = e.target.value });
 $('review').addEventListener('change', e => {
   if (e.target.id == 'ask-text' && e.target.dataset.kind == 'reason') keepReason();

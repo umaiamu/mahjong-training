@@ -217,6 +217,22 @@ button.term:active{transform:none;box-shadow:none}
 .glossary dd{margin:2px 0 0}
 @media(min-width:821px){.step{padding-block:6px}.step button{min-height:44px}}
 
+/* スマホの振り返り。場面の一覧は横に送る1行にして、印と理由を最初の1画面に入れる */
+@media(max-width:700px){
+  #review{gap:12px}
+  #review .strip{flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin;margin-inline:-16px;padding:3px 16px 6px}
+  #review .strip button{flex:none}
+  #review .panel:not(.fold){padding-block:12px}
+  #review .two,#review .two>*{gap:10px}
+}
+/* 見出しを押すと開く枠 */
+#review .fold{display:block;padding:0}
+.fold summary{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:48px;padding:8px 18px;cursor:pointer;list-style:none;border-radius:12px}
+.fold summary::-webkit-details-marker{display:none}
+.fold summary::after{content:"開く";font-size:14px;font-weight:700;text-decoration:underline;text-underline-offset:4px}
+.fold[open] summary::after{content:"閉じる"}
+.fold-in{display:grid;gap:12px;padding:4px 18px 16px}
+
 /* 受け入れの内訳 */
 .ukeire{--w:26px}
 .ukeire h4{font-size:15px;margin:4px 0 0}
