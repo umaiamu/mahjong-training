@@ -4,7 +4,7 @@ const { AI, Game, makeRule, Majiang } = require('../majiang');
 const Human = require('../human');
 const { replay } = require('../position');
 const { analyze, grade, tileName } = require('../grade');
-const { judge } = require('../judge');
+const rethink = require('./rethink');
 const { defs, tile, tiles, meld, handTiles } = require('./tiles');
 const { tableHTML, infoHTML, WHO, WIND, num } = require('./table');
 const { drillHintHTML, handHTML, markHTML, verdictHTML, ukeireHTML, callHTML, missHTML, askHTML, esc } = require('./review');
@@ -69,7 +69,7 @@ function drawHome() {
     <button id="start-4" type="button" data-start="1">東風戦</button>
     <button id="start-drill" type="button" ${due.length ? '' : 'disabled'}>復習 ${due.length}問</button>
     ${!due.length && more ? `<small>今日の復習は終わりました。残りの${more}問は明日出ます</small>` : !due.length && next ? `<small>次の復習は${+next[1].due.slice(5, 7)}月${+next[1].due.slice(8)}日です</small>` : ''}
-    <div class="opts"><span>CPUの速さ ${seg('speed', store.opt('speed', 2), [[4, 'ゆっくり'], [2, 'ふつう'], [0.5, '速い']])}</span><span>牌の切り方 ${seg('tap', tapMode(), [[1, '1回押す'], [2, '2回押す']])}</span><span>効果音 ${seg('se', se, [[0, 'なし'], [1, '小'], [2, '大']])}</span><span>かけ声 ${seg('voice', voice, [[0, 'なし'], [1, 'あり']])}</span><span>動画の小窓 ${seg('pip', store.opt('pip', 0), [[0, 'なし'], [1, '小'], [2, '大']])}</span></div>
+    <div class="opts"><span>CPUの速さ ${seg('speed', store.opt('speed', 2), [[4, 'ゆっくり'], [2, 'ふつう'], [0.5, '速い']])}</span><span>牌の切り方 ${seg('tap', tapMode(), [[1, '1回押す'], [2, '2回押す']])}</span><span>打った直後に見直す ${seg('rethink', store.opt('rethink', 0), [[0, 'しない'], [1, 'する']])}</span><span>効果音 ${seg('se', se, [[0, 'なし'], [1, '小'], [2, '大']])}</span><span>かけ声 ${seg('voice', voice, [[0, 'なし'], [1, 'あり']])}</span><span>動画の小窓 ${seg('pip', store.opt('pip', 0), [[0, 'なし'], [1, '小'], [2, '大']])}</span></div>
     ${store.opt('mute', 0) && (se || voice) ? '<small>対局中に「音を消す」を押したので、いまは音が出ません。効果音かかけ声を選び直すと戻ります。</small>' : ''}
     ${voice && sound.hasVoice() === false ? '<small>この端末には日本語の読み上げの声がないので、かけ声は出ません。</small>' : ''}
     ${store.opt('pip', 0) ? '<small>対局中は画面の上に、動画の小窓を置くすきまを空けます。考えた時間は振り返りに出しますが、動画を見ながらの時間なので、長く考えた場面を選ぶのには使いません。</small>' : ''}`;
@@ -165,8 +165,16 @@ function drawActs() {
 function ask(req, reply) {
   if (req.kind == 'end')  return endHand(req, reply);
   if (req.kind == 'over') return endGame(req.paipu, reply);
-  Object.assign(G, { req, reply, sel: null, lizhi: false, away: document.hidden });
+  const started = Date.now();
+  if (G.round !== G.human.log) { G.round = G.human.log; G.first = new Map() }
+  Object.assign(G, { started, analysis: null, req, reply, sel: null, lizhi: false, away: document.hidden });
   drawPlay(); drawActs();
+  if (store.opt('rethink', 0)) {
+    const g = G;
+    setTimeout(() => {
+      if (G === g && g.req === req && g.analysis === null) g.analysis = rethink.prepare(true, req, g.human);
+    }, 0);
+  }
   sound.play(req.kind == 'zimo' ? 'turn' : 'ask');
 }
 function answer(r) {
@@ -230,7 +238,7 @@ async function endHand(req, reply) {
     await nap();
     if (G != g) return;
     $('scoring').textContent = `打牌を採点しています（${i + 1}/${decisions.length}）`;
-    const x = judge(log, seat, d);
+    const x = rethink.score(log, seat, d, g.first.get(i));
     if (x) items.push(x);
   }
 
@@ -319,15 +327,17 @@ function drawReview() {
   if (R.drill) return drawDrill();
   const { items, picks, cur } = R, i = picks.indexOf(cur), n = items.indexOf(cur), ahead = picks.find(x => items.indexOf(x) > n);
   const chip = (x, k) => `<button type="button" id="item-${k}" data-item="${k}" class="${picks.includes(x) ? 'flagged' : ''}" aria-current="${x == cur}" aria-label="${x.r ? `${tileName(x.r.p)}切り ${x.r.mark}` : x.miss ? '和了を見送った場面' : `${tileName(x.call.p)}を鳴くかの判断`}${x.d.ms ? `、${secs(x.d.ms)}` : ''}">${tile((x.r || x.miss || x.call).p)}<b>${x.r ? x.r.mark : x.miss ? '見送り' : '鳴き'}</b><i class="${x.long ? 'long' : ''}">${x.d.ms ? secs(x.d.ms) : ''}</i></button>`;
+  const changed = cur.actual && cur.actual != cur.d.choice.dapai;
+  const note = changed ? `最初の選択（採点）：${tileName(cur.r.p)}　実際に切った牌：${tileName(cur.actual)}${cur.actual.endsWith('*') ? '（リーチ）' : ''}` : '';
   const why = cur.miss ? '和了できる牌が出ていました。' : cur.r && cur.r.g != null && cur.r.g < 2 ? '損が大きかった打牌です。' : cur.long ? '長く考えた場面です。' : '';
   const time = cur.d.ms ? `考えた時間 ${secs(cur.d.ms)}${cur.d.pip ? '（動画を見ながら）' : ''}` : '';
   const small = phone.matches, open = small ? (R.open ||= {}) : undefined;
   const other = () => cur.miss ? missHTML(cur) : callHTML(cur);      // 採点しない場面の説明
-  $('review').innerHTML = `<div><h2>${i >= 0 ? `注目の場面 ${i + 1}/${picks.length}` : `${n + 1}番目の判断`}</h2><p>${[why, time].filter(Boolean).join('　')}</p>${picks.length ? '' : '<p>大きな損も長い迷いもない局でした。下の「前」「次」で順に見直せます。</p>'}</div>
+  $('review').innerHTML = `<div><h2>${i >= 0 ? `注目の場面 ${i + 1}/${picks.length}` : `${n + 1}番目の判断`}</h2><p>${[note, why, time].filter(Boolean).join('　')}</p>${picks.length ? '' : '<p>大きな損も長い迷いもない局でした。下の「前」「次」で順に見直せます。</p>'}</div>
     <div class="strip">${items.map(chip).join('')}</div>
     ${small ? cur.r ? `<section class="panel first">${markHTML(cur.r, cur.lizhi)}</section>` : other() : ''}
     <div class="two"><div><div class="info">${infoHTML(cur.player)}</div>${tableHTML(cur.player)}${cur.r ? handHTML(cur.player, { mine: cur.d.choice.dapai.replace(/\*$/, ''), best: cur.a.riichi.length || cur.r.g == null ? null : cur.a.cands[0].p }) : handHTML(cur.player)}</div>
-      <div>${cur.r ? verdictHTML(cur.player, cur.a, cur.r, cur.lizhi, small) + ukeireHTML(cur.player, cur.a, cur.r.p, cur.uk, open) + askPanel('なぜ切りましたか', sample ? undefined : open) : small ? '' : other()}
+      <div>${cur.r ? verdictHTML(cur.player, cur.a, cur.r, cur.lizhi, small) + ukeireHTML(cur.player, cur.a, cur.r.p, cur.uk, open) + askPanel(changed ? '最初にこの牌を選んだ理由は？' : 'なぜ切りましたか', sample ? undefined : open) : small ? '' : other()}
       ${cur.r && cur.r.g != null ? `<div class="btns"><button type="button" id="keep">${cur.pid ? '復習から外す' : '復習に入れる'}</button>${cur.pid ? '<small>明日、問題としてもう一度出ます。</small>' : ''}</div>` : ''}</div></div>
     <div class="btns">${ahead ? '<button type="button" class="main" id="next-pick">次の注目場面へ</button>' : ''}<button type="button" ${ahead ? '' : 'class="main"'} id="review-done">${R.label}</button></div>
     <nav class="step" aria-label="判断を順に見る"><button type="button" id="step-prev" ${n > 0 ? '' : 'disabled'}>‹ 前</button><span>${n + 1} / ${items.length}</span><button type="button" id="step-next" ${n < items.length - 1 ? '' : 'disabled'}>次 ›</button></nav>`;
@@ -351,7 +361,7 @@ function drawDrill() {
     <div class="two"><div><div class="info">${infoHTML(player)}</div>${tableHTML(player)}${handHTML(player, r ? { mine: R.pick, best: a.riichi.length ? null : a.cands[0].p } : { can: player.get_dapai(player.shoupai), sel })}
       ${r ? '' : `<div class="btns"><button type="button" class="main" id="drill-go" ${sel == null ? 'disabled' : ''}>${sel == null ? '牌を選ぶと答えられます' : 'この牌を切る'}</button></div>`}</div>
     <div>${r
-      ? `<p class="big">${r.g == null ? 'この牌は採点できません' : r.g >= 2 ? '正解' : free ? '不正解' : '明日もう一度出します'}${R.gold ? `　＋${R.gold}g` : ''}</p><p>${R.gold || r.g == null || free ? '' : '別の端末で解答済みか、消した問題なので、金塊は増えません。'}${last == r.p ? '前回と同じ牌です。' : `前回は${tileName(last)}を切りました。`}</p>${verdictHTML(player, a, r, null)}${ukeireHTML(player, a, r.p, R.uk)}${old ? `<section class="panel"><h3>前回の理由</h3><p>${esc(old)}</p></section>` : ''}${askPanel('今回の理由')}`
+      ? `<p class="big">${r.g == null ? 'この牌は採点できません' : r.g >= 2 ? '正解' : free ? '不正解' : '明日もう一度出します'}${R.gold ? `　＋${R.gold}g` : ''}</p><p>${R.gold || r.g == null || free ? '' : '別の端末で解答済みか、消した問題なので、金塊は増えません。'}${last == r.p ? '前回と同じ牌です。' : `前回は${tileName(last)}を選びました。`}</p>${verdictHTML(player, a, r, null)}${ukeireHTML(player, a, r.p, R.uk)}${old ? `<section class="panel"><h3>前回の理由</h3><p>${esc(old)}</p></section>` : ''}${askPanel('今回の理由')}`
       : `<section class="panel">${drillHintHTML(player, R.hint)}<div class="btns"><button type="button" class="quiet" id="drill-drop">この問題を消す</button></div></section>`}</div></div>
     <div class="btns">${r && (w || store.due.length) ? `<button type="button" class="main" id="drill-next">${w && !w.rest.length ? '結果を見る' : '次の問題'}</button>` : ''}<button type="button" id="review-done">ホームへ</button></div>`;
   terms.mark($('review'));
@@ -434,7 +444,28 @@ $('hand').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || b.disabled || !G?.req) return;
   const i = +b.id.slice(1);
   if (tapMode() == 2 && G.sel !== i) { G.sel = i; drawHand(); $(b.id).focus(); return }
-  answer({ dapai: b.dataset.p + (G.lizhi ? '*' : '') });
+  const choice = { dapai: b.dataset.p + (G.lizhi ? '*' : '') };
+  const index = G.human.decisions.length;
+  if (!store.opt('rethink', 0) || G.first.has(index)) return answer(choice);
+  const ms = G.away ? 0 : Date.now() - G.started;
+  const reason = rethink.hint(G.analysis || rethink.prepare(true, G.req, G.human), choice.dapai);
+  if (!reason) return answer(choice);
+  G.first.set(index, { choice, ms });
+  $('play').inert = true;
+  openSheet(`<h2 id="sheet-title">もう一度考えてみましょう</h2>
+    <p>最初に選んだ牌で採点します。</p><p id="hint" hidden>${reason}</p>
+    <div class="btns"><button class="main" id="retry">選び直す</button>
+    <button id="keep-cut">このまま切る</button><button id="show-hint">理由を見る</button></div>`);
+  $('show-hint').onclick = () => { $('hint').hidden = false };
+  $('keep-cut').onclick = () => { $('play').inert = false; closeSheet(); answer(choice) };
+  $('retry').onclick = () => {
+    $('play').inert = false; closeSheet();
+    G.sel = null; G.lizhi = false;
+    G.req = { ...G.req, gang: [], pingju: false };
+    drawActs(); drawHand(); drawWait();
+    $(b.id)?.focus();
+  };
+  $('retry').focus();
 });
 $('review').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || !R) return;
