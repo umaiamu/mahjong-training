@@ -99,6 +99,7 @@ body:not([data-lv="0"]):not([data-lv="1"]) .orn{display:block;background:
 #acts{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;align-items:center;min-height:46px;width:100%;padding-inline:8px}
 #acts button{padding-inline:14px}
 #acts .call{--w:24px;display:inline-flex;gap:8px;align-items:center;padding-block:4px}
+#acts .calls{display:contents}
 #acts .call span{display:inline-flex}
 #flag[aria-pressed=true]{background:var(--ink);color:var(--hi)}
 /* 出たり消えたりしても手牌が動かないように、いつも2行分の場所を空けておく。--why は増えた1行分 */
@@ -253,3 +254,47 @@ button.uk.on{background:var(--ink);color:var(--hi)}
 .fu summary{cursor:pointer;font-weight:bold;text-decoration:underline;text-decoration-color:var(--gold)}
 .fu .yaku{grid-template-columns:1fr;text-align:left}
 .fu b{white-space:nowrap}
+
+/* 低い画面では帯の代わりに終了ボタンを情報の横に残す。動画用の余白は従来どおり */
+#compact-quit{display:none}
+@media(max-height:640px) and (max-width:700px), (max-height:540px) and (orientation:landscape){
+  body[data-screen=play]:not([data-pip="1"],[data-pip="2"]){
+    header,#acts [data-act=quit]{display:none}
+    #play{
+      --S:min(calc(100vw - 12px),calc(100dvh - 270px),calc(100dvh - 233px - 9.5vw));
+      display:grid;grid-template-columns:1fr auto;
+      grid-template-areas:"info quit" "board board" "acts acts" "wait wait" "hand hand";
+      grid-template-rows:44px var(--S) 46px 72px 1fr;
+      min-height:100dvh;gap:4px;padding-bottom:4px
+    }
+    #compact-quit{display:block;grid-area:quit;font-size:14px}
+    #info{grid-area:info;gap:6px;font-size:13px}
+    .dora{--w:18px;gap:1px}
+    #board{grid-area:board}
+    #acts{grid-area:acts;gap:4px;font-size:13px}
+    #acts button{padding-inline:6px}
+    #acts b{font-size:11px}
+    #acts:has(.call){flex-wrap:nowrap;min-width:0}
+    #acts .calls:not(:empty){display:flex;gap:inherit;overflow-x:auto;scrollbar-width:thin}
+    #acts button{flex:none;white-space:nowrap}
+    #acts .call{--w:16px;gap:2px}
+    #wait{grid-area:wait;flex-direction:column;justify-content:center;gap:2px;font-size:12px;--w:16px}
+    #wait .cuts{height:72px;--w:16px}
+    #wait>div:not(.cuts){flex-wrap:wrap;justify-content:center;gap:2px 6px;max-height:48px;overflow-y:auto}
+    #wait .w{flex:none;gap:1px}
+    #hand{grid-area:hand;padding-top:11px}
+    #hand button{padding-block:8px 12px}
+  }
+}
+@media(max-height:540px) and (orientation:landscape){
+  body[data-screen=play]:not([data-pip="1"],[data-pip="2"]){
+    #play{
+      --S:min(47vw,calc(100dvh - 100px));
+      grid-template-columns:var(--S) 1fr auto;
+      grid-template-areas:"board info quit" "board acts acts" "board wait wait" "hand hand hand";
+      grid-template-rows:44px 1fr 76px 90px;
+      padding:2px 6px;gap:2px
+    }
+    #hand button{padding-block:2px}
+  }
+}

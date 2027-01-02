@@ -155,8 +155,9 @@ function drawActs() {
     if (lizhi) b.push('<b>リーチで切る牌を選んでください</b>');
     if (G.human.shoupai.lizhi) b.push('<button type="button" data-act="tsumogiri">そのまま切る</button>');
   } else {
+    b.push('<div class="calls">');
     call('カン', req.gang, 'fulou'); call('ポン', req.peng, 'fulou'); call('チー', req.chi, 'fulou');
-    b.push('<button type="button" data-act="pass">スルー</button>');
+    b.push('</div><button type="button" data-act="pass">スルー</button>');
   }
   $('acts').innerHTML = b.join('');
 }
@@ -421,6 +422,7 @@ $('go-home').addEventListener('click', () => {
   if (R && !R.drill) return R.done();
   R = null; show('home');
 });
+$('compact-quit').onclick = confirmQuit;
 function confirmQuit() {
   if (!$('sheet').hidden) return;
   openSheet('<h2 id="sheet-title">対局をやめますか</h2><p>この局の採点と金塊は残りません。</p><div class="btns"><button type="button" class="main" id="quit-yes">やめる</button><button type="button" id="quit-no">続ける</button></div>');
